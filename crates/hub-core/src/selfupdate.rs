@@ -467,6 +467,8 @@ mod tests {
         };
         let trial = "https://github.com/Kaan88/mdhub/releases/download/v0.2.0-trial/hub-update.txt";
         let url = format!("{BASE}download/v0.2.0-trial/hub.exe");
+        // A release build ignores the variable unless the program allows it, as main does.
+        updater::allow_manifest_env();
         let fake = Fake::new();
         fake.put(trial, manifest("0.2.0", &url, &"b".repeat(64)).as_bytes());
         // SAFETY: a variable only this test reads or writes.
