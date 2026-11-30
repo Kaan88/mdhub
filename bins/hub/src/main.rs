@@ -39,6 +39,9 @@ mod work;
 
 fn main() {
     let started = std::time::Instant::now();
+    // A release build reads HUB_UPDATE_MANIFEST (trying a release before it is the latest,
+    // docs/RELEASE.md) only after the program allows it; the toolkit made that opt-in.
+    mdshared_app::updater::allow_manifest_env();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--shot") {
         std::process::exit(shot::run(&args));
