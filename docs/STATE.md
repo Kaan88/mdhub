@@ -4,11 +4,11 @@ Current checkout only; `git log` is the history.
 
 ## Release and scope
 
-- Latest Hub release: **v0.1.7**, `Kaan88/mdhub`. Its Windows installer, `hub.exe`,
+- Latest Hub release: **v0.1.8**, `Kaan88/mdhub`. Its Windows installer, `hub.exe`,
   `hub-update.txt` and `hub.txt` are published from the tag; everything below is in it.
   The owner previously verified an installed copy and the v0.1.0 → v0.1.1 self-update.
 - Eight compiled-in apps: mdedit, mdview, Sprawl, Inbound, Purge, mdmail, Claude Switch and
-  Sözlük (D-035, D-042). Checked-in manifests under `tools/samples/` parse and round-trip. Barbican and
+  Sözlük (D-035, D-042, D-046). Checked-in manifests under `tools/samples/` parse and round-trip. mdmail and
   Claude Switch have no checked-in release sample (Sözlük's is its v0.3.0 `hub.txt`); without a manifest Hub offers no install.
 - Hub reads each app's latest release on GitHub; mdedit and mdview have the legacy fallback
   (D-003). Hub verifies the download before placing or running it. No other servers or accounts.
@@ -22,7 +22,7 @@ Current checkout only; `git log` is the history.
   The initial check is scheduled two minutes after launch, not run on the launch path.
   The Run-key setting is off by default. Hub's self-update stages first and swaps on
   Restart now or quit; it does not swap at the next start.
-- **Motion (D-036, D-043):** all four shared crates are pinned at `15f0138`. Hovers, statuses and
+- **Motion (D-036, D-045):** all four shared crates are pinned at `7613c96`. Hovers, statuses and
   progress animate; list/grid and notes content crossfade; row menus, the settings card and
   the interval dropdown enter and exit. The loop wakes only for a pending deadline, reduced
   motion snaps, and shots use settled endpoints. Tested motion goes idle after settling.
@@ -66,7 +66,7 @@ Current checkout only; `git log` is the history.
 ## Windows verification
 
 - `cargo fmt --all --check`, workspace clippy and `test-hooks` clippy passed with warnings
-  denied. Release workspace tests: 218 Hub + 206 core + 2 sample tests passed, 4 existing
+  denied. Release workspace tests: 219 Hub + 206 core + 2 sample tests passed, 4 existing
   ignores. Both merge regressions failed against targeted scratch reverts.
 - Two renders of 440 PNGs were byte-identical; `shots-check` reported 0 bad. Reviewed the
   small Install menu, long versions, filter states, close offers and notes focus in both
@@ -78,21 +78,21 @@ Current checkout only; `git log` is the history.
   Caption/menu and small-menu/row motion both settled at 0 ms CPU over two seconds.
 
 Seven interleaved Windows `--behind --no-session --demo main --exit-after-ms 5000 --trace`
-runs per build, release with `test-hooks` and fresh scratch roots. Baseline is `v0.1.6`;
-after is v0.1.7 (Sözlük, the 712 px default height and shared at `15f0138`).
+runs per build, release with `test-hooks` and fresh scratch roots. Baseline is `v0.1.7`;
+after is v0.1.8 (shared at `7613c96`, the settings-card focus fix, mdmail).
 
-| Metric | v0.1.6 | v0.1.7 | Budget |
+| Metric | v0.1.7 | v0.1.8 | Budget |
 |---|---:|---:|---:|
-| First frame, median / max | 53.9 / 56.0 ms | 53.7 / 58.1 ms | <100 ms |
-| Private memory at exit, range | 10.0–10.1 MiB | 10.4–10.5 MiB | <30 MiB |
-| CPU from window open to exit (5 s) | 0–15.6 ms | 0–15.6 ms | 0 ms idle |
-| Test-hooks exe | 4,094,464 bytes | 4,442,624 bytes | — |
+| First frame, median / max | 75.1 / 388.3 ms | 59.3 / 171.4 ms | <100 ms |
+| Private memory at exit, range | 10.4 MiB | 10.6–10.8 MiB | <30 MiB |
+| CPU from window open to exit (5 s) | 0 ms | 0–15.6 ms | 0 ms idle |
+| Test-hooks exe | 4,442,112 bytes | 4,514,816 bytes | — |
 
-Every run on both builds met the 100 ms budget; the earlier 139 ms medians were taken on
-the same PC under different load, so the change is not Hub's. The CPU figure is one 15.6 ms
-timer tick in some runs of both builds, spent while the open settles, not a separate idle
-sample. The +0.4 MiB and +340 KiB come from the shared bump. Tray-only memory, focused
-backdrop and live network were not measured.
+The PC was busy (other builds running): both builds had runs over 100 ms (v0.1.7 two, v0.1.8
+one), while their fastest runs were 50–55 ms, so the misses are load, not Hub. The CPU figure is
+one 15.6 ms timer tick in two v0.1.8 runs while the open settles, not a separate idle sample.
+The +0.3 MiB and +72 KiB come from the shared bump (DirectWrite glyphs by default). Tray-only
+memory, focused backdrop and live network were not measured.
 
 ## Not verified or still at risk
 
