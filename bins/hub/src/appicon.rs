@@ -18,10 +18,7 @@ const ICONS: [(&str, &[u8]); 8] = [
         include_bytes!("../../../assets/apps/inbound.png"),
     ),
     ("purge", include_bytes!("../../../assets/apps/purge.png")),
-    (
-        "barbican",
-        include_bytes!("../../../assets/apps/barbican.png"),
-    ),
+    ("mdmail", include_bytes!("../../../assets/apps/mdmail.png")),
     (
         "claude-switch",
         include_bytes!("../../../assets/apps/claude-switch.png"),
