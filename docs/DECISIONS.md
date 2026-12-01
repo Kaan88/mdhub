@@ -411,3 +411,21 @@ The owner made `Kaan88/tdk-sozluk-rs` public, which ends D-042's private-reposit
 repository carries an MIT `LICENSE`. The checked-in sample is now the v0.3.0 release's own
 `hub.txt` (Turkish interface by default); the AppId, uninstall key and install folder are
 unchanged. Would change: the repository going private again.
+
+## D-045 Pin shared at 7613c96 (2026-11-29)
+Moves all four crates together from `15f0138` to `7613c96608f83d49789684baf8a3e8a60936b0d6`,
+superseding D-043's pin but not D-006's no-new-direct-dependency rule. Windows text is drawn with
+DirectWrite by default (`MDSHARED_DIRECTWRITE=0` opts out). The shared updater now reads its
+manifest-override variable in a release only when the program allows it, so Hub calls
+`allow_manifest_env()` first in `main` to keep `HUB_UPDATE_MANIFEST` (`docs/RELEASE.md`).
+Recorded at release time; the pin moved in `5a14db1`. Would change: a shared change that breaks
+Hub's build, tests or shots.
+
+## D-046 Barbican is renamed mdmail (2026-12-01)
+Refines D-031: the app's repository is now `Kaan88/mdmail`, so the catalog entry's id, name, repo,
+folder and exe become `mdmail`, the tile `#a45139`, the icon `assets/apps/mdmail.png`, and `wait`
+lists `mdmail.exe` and `barbican.exe`. The Inno uninstall key is unchanged, so an existing install
+is still found by its key. No migration of `installed.ini`'s `[barbican]` section: under the new id
+Hub has no record, so an old install shows as not installed until the first mdmail setup runs over
+it or Adopt is pressed; the stale section is harmless. Would change: the owner asking for a
+rename-on-load migration.
