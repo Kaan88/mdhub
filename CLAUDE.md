@@ -1,6 +1,6 @@
 # Hub
 
-A launcher and updater for the owner's apps: mdedit, mdview, Sprawl, Inbound, Purge, Barbican,
+A launcher and updater for the owner's apps: mdedit, mdview, Sprawl, Inbound, Purge, mdmail,
 Claude Switch and Sözlük. A window that lists them, shows which are installed and which have an update,
 installs and updates them, and opens
 them. Rust, winit + softbuffer, every control drawn by hand, built on the shared crates
@@ -38,7 +38,7 @@ Its sisters are `Kaan88/markdown-editor-rs` (mdedit; on this PC
   settings, session or data.
 - Not an app store, not a package manager: a fixed catalog of eight apps compiled in; no adding a
   repository by URL; no zip unpacking, no delta updates, no signatures (SHA-256 over TLS).
-- Scope: mdedit, mdview, Sprawl, Inbound, Purge (D-030), Barbican (D-031), Claude Switch (D-035), Sözlük (D-042).
+- Scope: mdedit, mdview, Sprawl, Inbound, Purge (D-030), mdmail (D-031, was Barbican), Claude Switch (D-035), Sözlük (D-042).
 
 ## The rules
 

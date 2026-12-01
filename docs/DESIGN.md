@@ -22,11 +22,11 @@ window draws a `Vm` and returns what a pointer can hit; `glue.rs` is the only pl
 them, so every behaviour is tested without a window.
 
 ## catalog.rs
-Seven `CatalogApp` entries (mdedit, mdview, Sprawl, Inbound, Purge, Barbican, Claude Switch):
+Seven `CatalogApp` entries (mdedit, mdview, Sprawl, Inbound, Purge, mdmail, Claude Switch):
 id, name, blurb, repository under `Kaan88`, exe (relative; Inbound's
 is `app\DownloadManager.Host.exe`), launch args (`--open` for Inbound), folder under
 `%LOCALAPPDATA%\Programs`, machine folder (Sprawl, Purge), Inno uninstall keys, `wait` (executables that
-must be gone before an install), `setup_closes_app` (Sprawl, Inbound, Purge, Barbican; D-029), the legacy manifest file name (mdedit, mdview), tile colour and
+must be gone before an install), `setup_closes_app` (Sprawl, Inbound, Purge, mdmail; D-029), the legacy manifest file name (mdedit, mdview), tile colour and
 glyph. `latest_url(file)` and `url_allowed(url)` (a manifest may name only
 `https://github.com/Kaan88/<repo>/releases/download/...`). Adding an app is an entry and a
 release of Hub. Claude Switch is per-user and has no installed helper exes or legacy manifest.

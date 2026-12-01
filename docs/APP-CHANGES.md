@@ -310,28 +310,28 @@ catalog edit, Hub's side); an unattended silent upgrade re-selects the previous 
 Setup's `[Code]` already handles ("A silent upgrade shows no task page"); drafts are invisible to
 `latest` until published, as today.
 
-## Barbican (`Kaan88/barbican`)
+## mdmail (`Kaan88/mdmail`, formerly Barbican)
 
 Added to the catalog afterwards; read from the Barbican repository's own files, nothing applied
 here. A Rust/Slint mail, calendar, contacts and files client for JMAP (Stalwart) servers. It runs in
 the tray with no required window. **The work is in the Barbican repository, branch `installer-inno`,
-and has not been released**: until a release carries `hub.txt`, Barbican shows "no release
+and has not been released**: until a release carries `hub.txt`, mdmail shows "no release
 information" in Hub, never a wrong install. There is no sample in `tools/samples/` because those
 carry GitHub's real sizes and hashes and there is no release to take them from.
 
 | Item | Value |
 |---|---|
 | kind | `setup` (per-user Inno, `%LOCALAPPDATA%\Programs\Barbican`) |
-| exe | `barbican.exe` |
+| exe | `mdmail.exe` (`barbican.exe` before the rename) |
 | uninstall | `{ACE04D99-4564-4E70-9A43-FE47A6A0E3B5}_is1` (the Inno `AppId`) |
-| wait | `barbican.exe` (its updater helper is a hidden PowerShell started from it) |
-| setup, silent, scope | `Barbican-Setup-<v>.exe` (name to be confirmed in the Barbican workflow), `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER`, `user` |
+| wait | `mdmail.exe`, `barbican.exe` (its updater helper is a hidden PowerShell started from it) |
+| setup, silent, scope | `mdmail-Setup-<v>.exe`, `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER`, `user` |
 | `setup_closes_app` | true: the installer stops the running app (`CloseApplications`) |
 
-The release must carry `hub.txt` written with `tools/write-hub-txt.ps1` (`-App barbican -Repo
-barbican`), and the exe a version resource. **Standing down**: Barbican's own updater does **not**
+The release must carry `hub.txt` written with `tools/write-hub-txt.ps1` (`-App mdmail -Repo
+mdmail`), and the exe a version resource. **Standing down**: mdmail's own updater does **not**
 stand down for Hub yet; that is not built on either side (`docs/COMPLIANCE.md` section 6), so
-until it is, Hub and Barbican's updater could both offer the same update.
+until it is, Hub and mdmail's updater could both offer the same update.
 
 ## Purge (`Kaan88/purge`)
 
@@ -382,7 +382,7 @@ the update stops without running Setup; quit and retry when ready.
 | Sprawl | 0.75 |
 | Inbound | 1.5 |
 | Purge (D-030) | 0: its v0.1.0 release already carries `hub.txt` |
-| Barbican (D-031) | 0 here: its installer work is in its own repository, unreleased |
+| mdmail (D-031) | 0 here: its installer work is in its own repository, unreleased |
 | Claude Switch (D-035) | Catalog and packaging wired; unreleased |
 
 Order: the script, then mdedit and mdview with the shared pieces (the first slice), then Sprawl and

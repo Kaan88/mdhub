@@ -7,7 +7,7 @@ Current checkout only; `git log` is the history.
 - Latest Hub release: **v0.1.7**, `Kaan88/mdhub`. Its Windows installer, `hub.exe`,
   `hub-update.txt` and `hub.txt` are published from the tag; everything below is in it.
   The owner previously verified an installed copy and the v0.1.0 → v0.1.1 self-update.
-- Eight compiled-in apps: mdedit, mdview, Sprawl, Inbound, Purge, Barbican, Claude Switch and
+- Eight compiled-in apps: mdedit, mdview, Sprawl, Inbound, Purge, mdmail, Claude Switch and
   Sözlük (D-035, D-042). Checked-in manifests under `tools/samples/` parse and round-trip. Barbican and
   Claude Switch have no checked-in release sample (Sözlük's is its v0.3.0 `hub.txt`); without a manifest Hub offers no install.
 - Hub reads each app's latest release on GitHub; mdedit and mdview have the legacy fallback
@@ -59,7 +59,7 @@ Current checkout only; `git log` is the history.
   release. Notes fetches at most one asset per attempt (64 KiB, 10 s) and caches by app/version.
 - The D-033 backdrop is Off by default. Mica and Acrylic affect focused Windows 11 chrome
   only; the content stays opaque. Backdrop demos use a stand-in, not the Windows compositor.
-- Purge's per-machine Inno release has `hub.txt` and two helpers in the wait list. Barbican
+- Purge's per-machine Inno release has `hub.txt` and two helpers in the wait list. mdmail
   is per-user. Claude Switch's setup does not close its terminal sessions. App-close consent
   covers one install; rollback of an open app is refused (D-025/D-026).
 
@@ -116,5 +116,5 @@ backdrop and live network were not measured.
 
 1. Keep first-frame, open/idle memory and CPU checks; watch the exe size shared adds.
 2. Get owner review of the polished window and a real tray/backdrop pass outside agent tests.
-3. Verify published release manifests and add samples as Barbican and Claude Switch ship them. Sözlük's repository is public
+3. Verify published release manifests and add samples as mdmail and Claude Switch ship them. Sözlük's repository is public
    (D-044), so Hub reads its releases.

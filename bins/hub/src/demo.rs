@@ -201,7 +201,7 @@ fn app(id: &str, row: Row, installed: Option<&str>, latest: Option<&str>, runnin
             "23 Nov",
             "Uninstalls programs and the leftovers they leave behind.",
         ),
-        "barbican" => (
+        "mdmail" => (
             "9.8 MB",
             "22 Nov",
             "Mail, calendar, contacts and files in one tray app, with a faster first sync.",
@@ -556,7 +556,7 @@ pub fn build(name: &str, view: View) -> Option<Vm> {
             let mut v = build("main", view)?;
             v.apps.extend([
                 app("purge", Row::NotInstalled, None, r("0.1.0"), false),
-                unreleased("barbican"),
+                unreleased("mdmail"),
                 unreleased("claude-switch"),
                 unreleased("sozluk"),
             ]);
