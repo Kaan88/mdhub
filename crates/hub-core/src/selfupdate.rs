@@ -1,21 +1,26 @@
 //! Hub updates itself, on top of the shared updater (`mdshared_app::updater`), unchanged in its
-//! format and its swap: Hub's own release carries `hub-update.txt` (format 1), one executable, no
-//! engine, no uninstall entry.
+//! format, its checks and its swap: Hub's own release carries `hub-update.txt` (format 1), one
+//! executable, no engine, an Inno uninstall entry.
 //!
-//! What this adds is the order Hub needs (plan section 7). The shared `install` downloads and
-//! swaps in one go; Hub must swap itself LAST, when no install of an app is running, so this
-//! splits it in two: [`stage`] downloads and verifies and leaves `hub.exe.new` beside the
-//! running exe (nothing replaced), and [`apply_when_idle`] swaps it in only when `busy` is false.
-//! Then [`restart`] starts the new Hub with `relaunch`'s flag. If the swap fails `swap_in` puts
-//! the old exe back and Hub keeps running as it was.
+//! The shared updater downloads and swaps in one call ([`updater::install`]). What this module
+//! adds is the order Hub needs (plan section 7): Hub swaps itself LAST, when no install of an app
+//! is running, and only when the owner asks (Restart now, or quit). So the download is split from
+//! the swap: [`stage`] downloads, checks the size and the SHA-256 and leaves the file beside the
+//! running exe as `hub.exe.download` (nothing replaced, nothing written to `.new`), and
+//! [`apply_when_idle`] hands that file to [`updater::install`] only when `busy` is false. The
+//! stage, the swap, the put-back on a failure and the removal of leftovers are the shared
+//! updater's, so a fix there (a lock around the install, a swap that survives a crash) reaches
+//! Hub. Then [`restart`] starts the new Hub with `relaunch`'s flag.
 //!
 //! Nothing here runs at start or at idle: the engine calls [`check`] on its schedule, after the
 //! apps (Hub checks itself first, so its own update shows at the top), on a worker thread.
+use crate::detect;
 use crate::transport::Transport;
 use mdshared_app::relaunch;
 use mdshared_app::selfupdate as swap;
 use mdshared_app::update::{self, Download, Version};
 use mdshared_app::updater::{self, App, Files};
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -25,6 +30,9 @@ pub const MANIFEST_URL: &str =
     "https://github.com/Kaan88/mdhub/releases/latest/download/hub-update.txt";
 /// Names another manifest, to try a release before it is the latest (the shared rule).
 pub const MANIFEST_ENV: &str = "HUB_UPDATE_MANIFEST";
+/// Hub's entry in Windows' list of installed apps: the `AppId` of `packaging/windows/hub.iss`
+/// (per user), so the version Settings shows follows a self-update ([`updater::record_version`]).
+pub const UNINSTALL_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{A3D5E8C1-7B42-4F96-8E1D-5C0B2F7A9D64}_is1";
 
 const FILE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// Hub is a few MiB; a file larger than this is not Hub.
@@ -39,7 +47,7 @@ pub fn app() -> App {
         manifest_env: MANIFEST_ENV,
         engine: None,
         extras: &[],
-        uninstall_key: None,
+        uninstall_key: Some(UNINSTALL_KEY),
     }
 }
 
@@ -58,7 +66,8 @@ pub fn releases_prefix() -> &'static str {
 pub struct Offer {
     pub version: Version,
     pub notes: Option<String>,
-    /// Known once it is downloaded (the format has no size).
+    /// What the manifest says the file's length is (`windows-x86_64.size`, which the shared
+    /// updater reads); `None` when it states none, as every Hub manifest so far.
     pub size: Option<u64>,
     pub download: Download,
 }
@@ -67,9 +76,11 @@ pub struct Offer {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Staged {
     pub version: Version,
-    /// The exe that will be replaced; its `.new` neighbour holds the new one.
+    /// The exe that will be replaced; [`downloaded`] names the file that holds the new one.
     pub exe: PathBuf,
-    pub sha256: String,
+    /// The file as the manifest named it: where it came from, its hash (and size, if stated).
+    pub download: Download,
+    /// Its length in bytes, as written.
     pub size: u64,
 }
 
@@ -133,7 +144,8 @@ pub fn under(url: &str, prefix: &str) -> bool {
         && !path.split('/').any(|seg| seg == "." || seg == "..")
 }
 
-/// [`check`] with the prefix given (`None` = no pin).
+/// [`check`] with the prefix given (`None` = no pin). The look itself is the shared updater's;
+/// the pin on where the download lies is Hub's (the shared one does not know a repository).
 pub fn check_pinned(
     app: &App,
     t: &dyn Transport,
@@ -151,27 +163,51 @@ pub fn check_pinned(
     Ok(Some(Offer {
         version: o.version,
         notes: o.notes,
-        size: None,
+        size: o.app.size(),
         download: o.app,
     }))
 }
 
-/// Downloads `offer`, checks its SHA-256, and writes it beside `exe` as `exe.new`, synced to the
-/// disk. `exe` is not touched. On any failure nothing is left behind.
-pub fn stage(offer: &Offer, exe: &Path, t: &dyn Transport) -> Result<Staged, String> {
-    let bytes = t.get(&offer.download.url, MAX_EXE_BYTES, FILE_TIMEOUT)?;
-    if !update::verify_sha256(&bytes, &offer.download.sha256) {
+/// The file the verified download of `exe`'s update waits in until it is applied. Not `.new`:
+/// that is where the shared updater stages what it is about to swap in.
+pub fn downloaded(exe: &Path) -> PathBuf {
+    let mut name = exe.as_os_str().to_os_string();
+    name.push(".download");
+    PathBuf::from(name)
+}
+
+/// This download's length and hash against what the manifest says: the size first, where one is
+/// stated, as the shared updater does.
+fn verified(bytes: &[u8], download: &Download) -> Result<(), String> {
+    if let Some(size) = download.size()
+        && bytes.len() as u64 != size
+    {
+        return Err(format!(
+            "the download is {} bytes long, not the {size} the manifest says",
+            bytes.len()
+        ));
+    }
+    if !update::verify_sha256(bytes, &download.sha256) {
         return Err("the download does not match its SHA-256".to_string());
     }
-    let new = swap::staged(exe);
-    if let Err(e) = write_synced(&new, &bytes) {
-        let _ = swap::remove_any(&new);
+    Ok(())
+}
+
+/// Downloads `offer`, checks its size (if stated) and SHA-256, and writes it beside `exe` as
+/// [`downloaded`], synced to the disk. `exe` is not touched. On any failure nothing is left
+/// behind.
+pub fn stage(offer: &Offer, exe: &Path, t: &dyn Transport) -> Result<Staged, String> {
+    let bytes = t.get(&offer.download.url, MAX_EXE_BYTES, FILE_TIMEOUT)?;
+    verified(&bytes, &offer.download)?;
+    let file = downloaded(exe);
+    if let Err(e) = write_synced(&file, &bytes) {
+        let _ = swap::remove_any(&file);
         return Err(format!("could not write the download: {e}"));
     }
     Ok(Staged {
         version: offer.version.clone(),
         exe: exe.to_path_buf(),
-        sha256: offer.download.sha256.clone(),
+        download: offer.download.clone(),
         size: bytes.len() as u64,
     })
 }
@@ -183,41 +219,138 @@ fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     f.sync_all()
 }
 
+/// What the shared updater replaces for Hub's update: the one exe.
+fn files_of(exe: &Path) -> Files {
+    Files {
+        app: exe.to_path_buf(),
+        engine: None,
+        extras: Vec::new(),
+    }
+}
+
 /// Swaps the staged Hub in, but only when `busy` is false (no install of an app is running: an
-/// install must not lose its Hub halfway, and Hub swaps itself last). The staged file is checked
-/// against its hash once more first. A failure leaves the old exe in place and discards the
-/// staged copy.
+/// install must not lose its Hub halfway, and Hub swaps itself last). The swap is
+/// [`updater::install`], handed the downloaded file instead of a network: it checks the file
+/// against its hash once more, stages it as `.new`, swaps it in all or none, and puts the old exe
+/// back on a failure. A failure leaves the old exe in place and discards the downloaded copy.
+/// After the swap the new version is recorded in the installed-apps entry
+/// ([`record_after_swap`] says when); that is for Restart now, where Hub is not ending.
 pub fn apply_when_idle(staged: &Staged, busy: bool) -> Apply {
+    apply_with(staged, busy, &|s| {
+        let installed = installed_exe();
+        // The registry is read only for a copy that is installed at all (never in a test run).
+        let location = installed.as_ref().and_then(|_| entry_location());
+        record_after_swap(
+            &s.exe,
+            installed.as_deref(),
+            location.as_deref(),
+            &|name| std::env::var_os(name),
+            &|| updater::record_version(&app(), &s.version),
+        )
+    })
+}
+
+/// [`apply_when_idle`] for a Hub that is ending: the same swap, but the installed-apps entry is
+/// left alone. A quit can come from the uninstaller (`hub --quit`), and writing the entry then
+/// would recreate the key Inno is about to delete.
+pub fn apply_on_quit(staged: &Staged, busy: bool) -> Apply {
+    apply_with(staged, busy, &|_| {})
+}
+
+/// The swap, then `after` once, only when it succeeded.
+fn apply_with(staged: &Staged, busy: bool, after: &dyn Fn(&Staged)) -> Apply {
     if busy {
         return Apply::Deferred;
     }
-    let new = swap::staged(&staged.exe);
-    match update::verify_sha256_file(&new, &staged.sha256) {
-        Ok(true) => {}
-        Ok(false) => {
-            let _ = swap::remove_any(&new);
-            return Apply::Failed("the staged update changed on the disk".to_string());
-        }
+    let file = downloaded(&staged.exe);
+    let bytes = match read_bounded(&file) {
+        Ok(b) => b,
         Err(e) => return Apply::Failed(format!("the staged update is gone: {e}")),
+    };
+    if verified(&bytes, &staged.download).is_err() {
+        let _ = swap::remove_any(&file);
+        return Apply::Failed("the staged update changed on the disk".to_string());
     }
-    match swap::swap_in(std::slice::from_ref(&staged.exe)) {
-        Ok(()) => Apply::Swapped,
-        Err(e) => {
-            // `swap_in` has put the old exe back; the staged copy would fail the same way.
-            let _ = swap::remove_any(&new);
-            Apply::Failed(e.to_string())
+    let offer = updater::Offer {
+        version: staged.version.clone(),
+        notes: None,
+        app: staged.download.clone(),
+        engine: None,
+        extras: Vec::new(),
+    };
+    // The one file it asks for is the one already on the disk.
+    let held = Cell::new(Some(bytes));
+    let fetch = |url: &str, max: usize, _t: Duration| match held.take() {
+        Some(b) if url == staged.download.url && b.len() <= max => Ok(b),
+        _ => Err("the staged update is not what was asked for".to_string()),
+    };
+    let result = updater::install(&offer, &files_of(&staged.exe), &fetch);
+    // Applied or not, the downloaded copy is spent: a failure would fail the same way again.
+    let _ = swap::remove_any(&file);
+    match result {
+        Ok(()) => {
+            after(staged);
+            Apply::Swapped
         }
+        Err(e) => Apply::Failed(e),
     }
+}
+
+/// Where the installed-apps entry says Hub is installed (its `InstallLocation`, which Inno
+/// writes); `None` when there is no entry. Read only.
+fn entry_location() -> Option<PathBuf> {
+    let path = UNINSTALL_KEY.strip_prefix(r"HKCU\")?;
+    detect::install_location(detect::Hive::CurrentUser, path)
+}
+
+/// Whether a swapped exe's version goes into the installed-apps entry. All three must hold:
+/// - the exe is the one this process runs from (`installed`);
+/// - its folder is the entry's `InstallLocation` (`location`), compared as Windows compares
+///   paths. A portable `hub.exe` elsewhere is not the installed Hub, and must not write that
+///   Hub's entry;
+/// - this is no sandboxed run. `HUB_DATA` names a scratch folder in every test run (CLAUDE.md
+///   rule 4), and the entry is the owner's real install's.
+fn records_version(
+    exe: &Path,
+    installed: Option<&Path>,
+    location: Option<&Path>,
+    sandboxed: bool,
+) -> bool {
+    !sandboxed
+        && installed == Some(exe)
+        && matches!((exe.parent(), location), (Some(dir), Some(loc)) if detect::same_path(dir, loc))
+}
+
+/// Calls `record` when [`records_version`] says so. `env` reads the environment (`HUB_DATA`), so
+/// a test can say what it holds without changing this process's.
+fn record_after_swap(
+    exe: &Path,
+    installed: Option<&Path>,
+    location: Option<&Path>,
+    env: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+    record: &dyn Fn(),
+) {
+    if records_version(exe, installed, location, env("HUB_DATA").is_some()) {
+        record();
+    }
+}
+
+/// The downloaded file, if it is a file no longer than any Hub is.
+fn read_bounded(file: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let f = std::fs::File::open(file)?;
+    let m = f.metadata()?;
+    if !m.is_file() || m.len() > MAX_EXE_BYTES as u64 {
+        return Err(std::io::Error::other("it is not a file of a size Hub is"));
+    }
+    let mut bytes = Vec::with_capacity(m.len() as usize);
+    f.take(MAX_EXE_BYTES as u64).read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 /// What to start for the restart: the exe, if it is there and is not a `.new` or `.old` copy.
 pub fn restart_target(exe: &Path) -> Option<PathBuf> {
-    let files = Files {
-        app: exe.to_path_buf(),
-        engine: None,
-        extras: Vec::new(),
-    };
-    relaunch::target(Some(&files))
+    relaunch::target(Some(&files_of(exe)))
 }
 
 /// Starts the new Hub with `--restarted`. Call it last: the window closed, the tray icon removed.
@@ -237,10 +370,12 @@ pub fn installed_exe() -> Option<PathBuf> {
     updater::installed_files(&app()).map(|f| f.app)
 }
 
-/// Removes what an earlier update left beside `exe` (`.old`, `.new`). At start, before anything
-/// is staged: it would remove a pending staged copy too.
+/// Removes what an earlier update left beside `exe`: what the shared updater leaves (`.old`,
+/// `.new`, [`updater::clean_up`]) and a downloaded update that was never applied (it is fetched
+/// again). At start, before anything is staged: it would remove a pending download too.
 pub fn clean_up(exe: &Path) {
-    swap::clean_up(std::slice::from_ref(&exe.to_path_buf()));
+    updater::clean_up(&files_of(exe));
+    let _ = swap::remove_any(&downloaded(exe));
 }
 
 #[cfg(all(test, windows))]
@@ -306,6 +441,7 @@ mod tests {
             manifest_env: "HUB_TEST_SELFUPDATE_NEVER_SET",
             engine: None,
             extras: &[],
+            // Never the real entry: a test must not write this PC's installed-apps list.
             uninstall_key: None,
         }
     }
@@ -350,7 +486,7 @@ mod tests {
         assert_eq!(a.name, "hub");
         assert_eq!(a.manifest_url, MANIFEST_URL);
         assert_eq!(a.manifest_env, "HUB_UPDATE_MANIFEST");
-        assert!(a.engine.is_none() && a.extras.is_empty() && a.uninstall_key.is_none());
+        assert!(a.engine.is_none() && a.extras.is_empty());
         assert_eq!(
             releases_prefix(),
             "https://github.com/Kaan88/mdhub/releases/"
@@ -359,12 +495,65 @@ mod tests {
     }
 
     #[test]
+    fn the_uninstall_entry_is_the_installers() {
+        // Inno writes `<AppId>_is1`; the setup script's AppId is the one place the id is spelled.
+        let iss = include_str!("../../../packaging/windows/hub.iss");
+        let id = app()
+            .uninstall_key
+            .unwrap()
+            .rsplit('\\')
+            .next()
+            .unwrap()
+            .trim_end_matches("_is1");
+        assert!(id.starts_with('{') && id.ends_with('}'), "{id}");
+        assert!(
+            iss.contains(&format!("AppId={{{id}")),
+            "hub.iss has no AppId {id}"
+        );
+        assert!(iss.contains("PrivilegesRequired=lowest"), "per user: HKCU");
+        assert!(
+            app()
+                .uninstall_key
+                .unwrap()
+                .starts_with(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\")
+        );
+    }
+
+    #[test]
     fn a_newer_version_is_offered_with_its_notes() {
         let (fake, dir, _exe, offer) = world("newer", b"new hub");
         assert_eq!(offer.version, Version::parse("0.2.0").unwrap());
         assert_eq!(offer.notes.as_deref(), Some("Faster tray."));
-        assert_eq!(offer.size, None);
+        assert_eq!(offer.size, None, "the manifest states none");
         assert_eq!(fake.asked(), vec![MURL.to_string()]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_size_the_manifest_states_is_carried_and_checked() {
+        let (fake, dir, exe, _offer) = world("sized", b"new hub");
+        let url = format!("{BASE}download/v0.2.0/hub.exe");
+        let sized = |n: u64| {
+            format!(
+                "{}windows-x86_64.size: {n}\n",
+                manifest("0.2.0", &url, &update::sha256_hex(b"new hub"))
+            )
+        };
+        fake.put(MURL, sized(7).as_bytes());
+        let offer = check_pinned(&test_app("0.1.0"), &fake, Some(BASE))
+            .unwrap()
+            .unwrap();
+        assert_eq!(offer.size, Some(7));
+        assert_eq!(stage(&offer, &exe, &fake).unwrap().size, 7);
+        std::fs::remove_file(downloaded(&exe)).unwrap();
+        // A file of another length is refused before its hash is looked at.
+        fake.put(MURL, sized(8).as_bytes());
+        let offer = check_pinned(&test_app("0.1.0"), &fake, Some(BASE))
+            .unwrap()
+            .unwrap();
+        let e = stage(&offer, &exe, &fake).unwrap_err();
+        assert!(e.contains("7 bytes long, not the 8"), "{e}");
+        assert!(!downloaded(&exe).exists());
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -496,18 +685,26 @@ mod tests {
         let st = stage(&offer, &exe, &fake).unwrap();
         assert_eq!(st.version, offer.version);
         assert_eq!(st.size, 7);
+        assert_eq!(st.download, offer.download);
         assert_eq!(read(&exe), b"old hub");
-        assert_eq!(read(&swap::staged(&exe)), b"new hub");
+        assert_eq!(read(&downloaded(&exe)), b"new hub");
+        // `.new` is the shared updater's, written only when it swaps.
+        assert!(!swap::staged(&exe).exists());
+        assert!(!swap::retired(&exe).exists());
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn a_hash_mismatch_is_refused_and_nothing_is_swapped_or_left() {
         let (fake, dir, exe, mut offer) = world("mismatch", b"new hub");
-        offer.download.sha256 = update::sha256_hex(b"something else");
+        offer.download = Download::new(
+            offer.download.url.clone(),
+            update::sha256_hex(b"something else"),
+        );
         let e = stage(&offer, &exe, &fake).unwrap_err();
         assert!(e.contains("SHA-256"), "{e}");
         assert_eq!(read(&exe), b"old hub");
+        assert!(!downloaded(&exe).exists());
         assert!(!swap::staged(&exe).exists());
         assert!(!swap::retired(&exe).exists());
         let _ = std::fs::remove_dir_all(dir);
@@ -516,8 +713,9 @@ mod tests {
     #[test]
     fn a_failed_download_leaves_nothing() {
         let (fake, dir, exe, mut offer) = world("nodl", b"new hub");
-        offer.download.url = format!("{BASE}download/v9/missing.exe");
+        offer.download = Download::new(format!("{BASE}download/v9/missing.exe"), "a".repeat(64));
         assert!(stage(&offer, &exe, &fake).is_err());
+        assert!(!downloaded(&exe).exists());
         assert!(!swap::staged(&exe).exists());
         assert_eq!(read(&exe), b"old hub");
         let _ = std::fs::remove_dir_all(dir);
@@ -529,14 +727,15 @@ mod tests {
         let st = stage(&offer, &exe, &fake).unwrap();
         assert_eq!(apply_when_idle(&st, true), Apply::Deferred);
         assert_eq!(apply_when_idle(&st, true), Apply::Deferred);
-        // Nothing moved while the install ran, and the staged copy waits.
+        // Nothing moved while the install ran, and the download waits.
         assert_eq!(read(&exe), b"old hub");
-        assert_eq!(read(&swap::staged(&exe)), b"new hub");
+        assert_eq!(read(&downloaded(&exe)), b"new hub");
         assert!(!swap::retired(&exe).exists());
         assert_eq!(apply_when_idle(&st, false), Apply::Swapped);
         assert_eq!(read(&exe), b"new hub");
         assert_eq!(read(&swap::retired(&exe)), b"old hub");
         assert!(!swap::staged(&exe).exists());
+        assert!(!downloaded(&exe).exists());
         // The next start tidies the old copy away.
         clean_up(&exe);
         assert!(!swap::retired(&exe).exists());
@@ -545,22 +744,166 @@ mod tests {
     }
 
     #[test]
-    fn a_swap_that_fails_puts_the_old_exe_back() {
-        use std::os::windows::fs::OpenOptionsExt;
+    fn a_swap_that_cannot_clear_the_way_leaves_the_old_exe_and_no_staged_file() {
         let (fake, dir, exe, offer) = world("swapfail", b"new hub");
         let st = stage(&offer, &exe, &fake).unwrap();
-        // Hold the staged file open without sharing delete: renaming it into place fails after
-        // the old exe was moved aside, which is the case `swap_in` must undo.
-        let hold = std::fs::OpenOptions::new()
-            .read(true)
-            .share_mode(1)
-            .open(swap::staged(&exe))
-            .unwrap();
+        // A folder with something in it where the retired copy goes: the swap cannot clear the
+        // way, so it fails before the exe is touched, and must leave no staged file behind.
+        // (The put-back after the exe was moved aside is the next test.)
+        let in_the_way = swap::retired(&exe);
+        std::fs::create_dir_all(in_the_way.join("in-the-way")).unwrap();
         let r = apply_when_idle(&st, false);
         assert!(matches!(r, Apply::Failed(_)), "{r:?}");
-        drop(hold);
         assert_eq!(read(&exe), b"old hub", "the old exe is back");
-        assert!(!swap::retired(&exe).exists());
+        assert!(!swap::staged(&exe).exists(), "no .new left");
+        assert!(!downloaded(&exe).exists(), "the spent download is gone");
+        assert!(
+            in_the_way.join("in-the-way").exists(),
+            "nothing else touched"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_version_is_recorded_only_for_the_installed_exe_in_the_entrys_folder_and_never_in_a_sandbox()
+     {
+        let exe = Path::new(r"C:\Users\x\AppData\Local\Programs\Hub\hub.exe");
+        let home = Path::new(r"C:\Users\x\AppData\Local\Programs\Hub");
+        assert!(records_version(exe, Some(exe), Some(home), false));
+        // Windows compares paths without case, with either slash, and without a trailing one.
+        for loc in [
+            r"c:\users\X\appdata\local\programs\HUB",
+            r"C:/Users/x/AppData/Local/Programs/Hub/",
+            r"\\?\C:\Users\x\AppData\Local\Programs\Hub",
+        ] {
+            assert!(
+                records_version(exe, Some(exe), Some(Path::new(loc)), false),
+                "{loc}"
+            );
+        }
+        // A cargo build or another copy (no installed exe, or another path).
+        assert!(!records_version(exe, None, Some(home), false));
+        assert!(!records_version(
+            exe,
+            Some(Path::new(r"D:\other\hub.exe")),
+            Some(home),
+            false
+        ));
+        // No entry: nothing to record into.
+        assert!(!records_version(exe, Some(exe), None, false));
+        // A scratch run, which must never write this PC's real entry.
+        assert!(!records_version(exe, Some(exe), Some(home), true));
+    }
+
+    #[test]
+    fn a_portable_hub_does_not_write_the_installed_hubs_entry() {
+        // The portable `hub.exe` updates itself (it is not a cargo build), but the entry's
+        // InstallLocation is the setup's folder, which is not where this copy lives.
+        let portable = Path::new(r"D:\tools\hub.exe");
+        let setup = Path::new(r"C:\Users\x\AppData\Local\Programs\Hub");
+        assert!(!records_version(
+            portable,
+            Some(portable),
+            Some(setup),
+            false
+        ));
+        // A sibling folder that only starts the same is not the same folder either.
+        let exe = Path::new(r"C:\Users\x\AppData\Local\Programs\Hub2\hub.exe");
+        assert!(!records_version(exe, Some(exe), Some(setup), false));
+        let called = Cell::new(false);
+        record_after_swap(portable, Some(portable), Some(setup), &|_| None, &|| {
+            called.set(true)
+        });
+        assert!(!called.get());
+    }
+
+    #[test]
+    fn the_hub_data_variable_stops_the_recording() {
+        let exe = Path::new(r"C:\Users\x\AppData\Local\Programs\Hub\hub.exe");
+        let home = Path::new(r"C:\Users\x\AppData\Local\Programs\Hub");
+        let calls = Cell::new(0);
+        let record = || calls.set(calls.get() + 1);
+        // No variable: recorded. The variable set (to anything): not.
+        record_after_swap(exe, Some(exe), Some(home), &|_| None, &record);
+        assert_eq!(calls.get(), 1);
+        let seen = Cell::new(false);
+        let env = |name: &str| {
+            seen.set(seen.get() || name == "HUB_DATA");
+            (name == "HUB_DATA").then(|| std::ffi::OsString::from(r"C:\scratch"))
+        };
+        record_after_swap(exe, Some(exe), Some(home), &env, &record);
+        assert!(seen.get(), "HUB_DATA is the variable asked for");
+        assert_eq!(calls.get(), 1, "a sandboxed run records nothing");
+        // Another variable does not stop it.
+        record_after_swap(
+            exe,
+            Some(exe),
+            Some(home),
+            &|n| (n == "OTHER").then(|| "x".into()),
+            &record,
+        );
+        assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn the_after_step_runs_once_for_a_swap_and_never_for_a_deferral_or_a_failure() {
+        let (fake, dir, exe, offer) = world("after", b"new hub");
+        let st = stage(&offer, &exe, &fake).unwrap();
+        let calls = Cell::new(0);
+        let after = |s: &Staged| {
+            assert_eq!(s.version, offer.version);
+            calls.set(calls.get() + 1)
+        };
+        assert_eq!(apply_with(&st, true, &after), Apply::Deferred);
+        assert_eq!(calls.get(), 0);
+        // A failed swap (a folder in the way of the retired copy).
+        let in_the_way = swap::retired(&exe);
+        std::fs::create_dir_all(in_the_way.join("x")).unwrap();
+        assert!(matches!(apply_with(&st, false, &after), Apply::Failed(_)));
+        assert_eq!(calls.get(), 0);
+        std::fs::remove_dir_all(&in_the_way).unwrap();
+        let st = stage(&offer, &exe, &fake).unwrap();
+        assert_eq!(apply_with(&st, false, &after), Apply::Swapped);
+        assert_eq!(calls.get(), 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_quit_swaps_the_same_way_and_defers_while_an_install_runs() {
+        let (fake, dir, exe, offer) = world("quit", b"new hub");
+        let st = stage(&offer, &exe, &fake).unwrap();
+        assert_eq!(apply_on_quit(&st, true), Apply::Deferred);
+        assert_eq!(read(&exe), b"old hub");
+        assert_eq!(apply_on_quit(&st, false), Apply::Swapped);
+        assert_eq!(read(&exe), b"new hub");
+        assert_eq!(read(&swap::retired(&exe)), b"old hub");
+        assert!(!downloaded(&exe).exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_swap_that_fails_after_the_exe_was_moved_aside_puts_it_back() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (fake, dir, exe, offer) = world("putback", b"new hub");
+        let st = stage(&offer, &exe, &fake).unwrap();
+        // Hold `.new` open, sharing read and write but not delete. The shared install can still
+        // write the new Hub into it, and moves the old exe aside, but renaming `.new` into place
+        // fails on the sharing violation: the put-back after the first rename is what is tested.
+        let new = swap::staged(&exe);
+        std::fs::write(&new, b"").unwrap();
+        let hold = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1 | 2)
+            .open(&new)
+            .unwrap();
+        let r = apply_when_idle(&st, false);
+        drop(hold);
+        assert!(matches!(r, Apply::Failed(_)), "{r:?}");
+        // The new Hub reached `.new` (the failure is the rename, after the exe was moved aside).
+        assert_eq!(read(&new), b"new hub");
+        assert_eq!(read(&exe), b"old hub", "the old exe is back in its place");
+        assert!(!swap::retired(&exe).exists(), "and not left aside");
+        assert!(!downloaded(&exe).exists(), "the spent download is gone");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -568,11 +911,15 @@ mod tests {
     fn a_staged_file_that_changed_on_the_disk_is_not_swapped_in() {
         let (fake, dir, exe, offer) = world("tamper", b"new hub");
         let st = stage(&offer, &exe, &fake).unwrap();
-        std::fs::write(swap::staged(&exe), b"evil hub").unwrap();
+        std::fs::write(downloaded(&exe), b"evil hub").unwrap();
         let r = apply_when_idle(&st, false);
-        assert!(matches!(r, Apply::Failed(_)), "{r:?}");
+        assert_eq!(
+            r,
+            Apply::Failed("the staged update changed on the disk".to_string())
+        );
         assert_eq!(read(&exe), b"old hub");
         assert!(!swap::staged(&exe).exists());
+        assert!(!downloaded(&exe).exists());
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -580,9 +927,37 @@ mod tests {
     fn a_staged_file_that_vanished_is_a_failure_not_a_panic() {
         let (fake, dir, exe, offer) = world("vanish", b"new hub");
         let st = stage(&offer, &exe, &fake).unwrap();
-        std::fs::remove_file(swap::staged(&exe)).unwrap();
+        std::fs::remove_file(downloaded(&exe)).unwrap();
         assert!(matches!(apply_when_idle(&st, false), Apply::Failed(_)));
         assert_eq!(read(&exe), b"old hub");
+        assert!(!swap::staged(&exe).exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_folder_where_the_download_should_be_is_a_failure_not_a_read() {
+        let (fake, dir, exe, offer) = world("notfile", b"new hub");
+        let st = stage(&offer, &exe, &fake).unwrap();
+        std::fs::remove_file(downloaded(&exe)).unwrap();
+        std::fs::create_dir(downloaded(&exe)).unwrap();
+        assert!(matches!(apply_when_idle(&st, false), Apply::Failed(_)));
+        assert_eq!(read(&exe), b"old hub");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn clean_up_removes_what_an_update_left_and_a_download_never_applied() {
+        let dir = scratch("cleanup");
+        let exe = dir.join("hub.exe");
+        std::fs::write(&exe, b"hub").unwrap();
+        for p in [swap::retired(&exe), swap::staged(&exe), downloaded(&exe)] {
+            std::fs::write(p, b"left over").unwrap();
+        }
+        clean_up(&exe);
+        assert_eq!(read(&exe), b"hub", "the exe stays");
+        for p in [swap::retired(&exe), swap::staged(&exe), downloaded(&exe)] {
+            assert!(!p.exists(), "{}", p.display());
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -616,7 +991,7 @@ mod tests {
         let st = Staged {
             version: offer.version.clone(),
             exe,
-            sha256: offer.download.sha256.clone(),
+            download: offer.download.clone(),
             size: 7,
         };
         assert_eq!(

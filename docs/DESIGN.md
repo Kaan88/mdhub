@@ -295,13 +295,19 @@ test key tree and its `HubTest` parent when empty, and refuses anything outside
 `Software\HubTest\<name>`. `glue.rs` decides which key a build gets (D-020).
 
 ## selfupdate.rs (hub-core)
-Hub's own update on the shared `mdshared_app::updater` (format 1, one exe). `check` reads
-`MANIFEST_URL`; `stage` downloads and verifies into `hub.exe.new` and replaces nothing;
-`apply_when_idle` swaps only when `busy` is false; `restart` starts the new exe with `relaunch`.
-`under(url, prefix)` pins downloads (D-022). The engine (`glue.rs`) holds a `Status` (None,
-Downloading, Ready, Failed); Ready shows the banner "Hub X is ready: restart to finish" with
-`Cmd::HubRestart` / `Cmd::HubLater`, and the status bar "Hub 0.1.0 (0.2.0 ready)". Quitting also
-swaps a downloaded Hub in. No new check starts while Hub's own download runs.
+Hub's own update on the shared `mdshared_app::updater` (format 1, one exe, D-022, D-048). `check`
+reads `MANIFEST_URL` through `updater::check`; `stage` downloads, checks the size (if the manifest
+states one) and the SHA-256, and writes `hub.exe.download`, replacing nothing; `apply_when_idle`
+swaps only when `busy` is false, by handing that file to `updater::install` (which stages `.new`,
+swaps all or none and puts the old exe back on a failure), then removes the spent download and
+records the version (`updater::record_version`, only for the installed exe whose folder is the
+uninstall entry's `InstallLocation`, never when `HUB_DATA` is set, and not at all on the quit path:
+`apply_on_quit`); `clean_up` is `updater::clean_up` plus the download; `restart` starts the new
+exe with `relaunch`. `under(url, prefix)` pins downloads (D-022). The engine (`glue.rs`) holds a
+`Status` (None, Downloading, Ready, Failed); Ready shows the banner "Hub X is ready: restart to
+finish" with `Cmd::HubRestart` / `Cmd::HubLater`, and the status bar "Hub 0.1.0 (0.2.0 ready)".
+Quitting also swaps a downloaded Hub in. No new check starts while Hub's own download runs. The
+swap runs on the engine's thread: about 30 ms for a 4.8 MB exe (read, two hashes, write and sync).
 
 ## notify.rs (hub-core)
 Text and the rule, no Windows call. `Pending` (name, version, own), `Memory::decide` (what is

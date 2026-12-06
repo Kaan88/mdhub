@@ -8,18 +8,25 @@ updates itself from it). `v0.1.0` to `v0.1.3` are published from it, each with t
 ## What Hub's own release carries (self-update is built and has run once)
 
 - `hub-update.txt`: format 1 of the shared updater (`mdshared_app::updater`), one executable, no
-  engine, no uninstall entry. Hub reads it from the single constant `selfupdate::MANIFEST_URL`,
+  engine; the installer's uninstall entry is named by the app, not the manifest (D-048). Hub reads
+  it from the single constant `selfupdate::MANIFEST_URL`,
   `https://github.com/Kaan88/mdhub/releases/latest/download/hub-update.txt`; `HUB_UPDATE_MANIFEST`
   names another to try a release before it is the latest. Downloads must lie under that
-  repository's `releases/download/` path.
+  repository's `releases/download/` path. Do not add `windows-x86_64.size` to it yet: the shared
+  parser from before `a86a6d1` (every Hub released so far, up to v0.1.8) rejects a manifest with
+  a key it does not know, so the key waits until no such Hub is meant to update.
 - `hub.txt`: Hub's own entry in the family's format, written by `tools/write-hub-txt.ps1`.
 - `Hub-Setup-<v>.exe` and `hub.exe` (the portable one).
 - `.github/workflows/release.yml` writes both text files with `tools/write-hub-update.ps1` and
   `tools/write-hub-txt.ps1`, checks every hash, and creates the release on a pushed `v*` tag (or on
   a manual run with publish=true); a manual run with publish=false builds and checks only. It has
   run for every release so far.
-- Only an installed copy (folder not named release, debug or deps) updates itself, and only it
-  may write the Run key.
+- Only an installed copy updates itself, and only it may write the Run key. A copy is taken for a
+  cargo build, and does not, when it sits in cargo's output layout (`<profile>`, `deps`,
+  `examples`, `build/<package>/<hash>/out`) under a target folder that holds cargo's own
+  `CACHEDIR.TAG` (toolkit `a86a6d1`): a folder merely named `release` or `debug` is installed.
+  The portable `hub.exe` therefore updates itself, but does not write the installer's uninstall
+  entry: that is written only when the swapped exe's folder is the entry's `InstallLocation`.
 - The installer is `packaging/windows/hub.iss` (Inno, per user, `%LOCALAPPDATA%\Programs\Hub`,
   AppId `{A3D5E8C1-7B42-4F96-8E1D-5C0B2F7A9D64}`, start at login as a task), built by the release
   workflow; `tools/build-installer.ps1` builds the same file by hand. The owner ran the installer and

@@ -20,9 +20,10 @@ Current checkout only; `git log` is the history.
 - The window exists only while open. Close normally returns to the tray; Quit ends Hub.
   The native tray has an update badge, a menu and one balloon per check with new updates.
   The initial check is scheduled two minutes after launch, not run on the launch path.
-  The Run-key setting is off by default. Hub's self-update stages first and swaps on
-  Restart now or quit; it does not swap at the next start.
-- **Motion (D-036, D-045):** all four shared crates are pinned at `7613c96`. Hovers, statuses and
+  The Run-key setting is off by default. Hub's self-update downloads first (`hub.exe.download`)
+  and swaps on Restart now or quit, through the shared `updater::install` (D-048); it does not
+  swap at the next start.
+- **Motion (D-036, D-045):** all four shared crates are pinned at `a86a6d1` (D-047). Hovers, statuses and
   progress animate; list/grid and notes content crossfade; row menus, the settings card and
   the interval dropdown enter and exit. The loop wakes only for a pending deadline, reduced
   motion snaps, and shots use settled endpoints. Tested motion goes idle after settling.
@@ -66,18 +67,34 @@ Current checkout only; `git log` is the history.
 ## Windows verification
 
 - `cargo fmt --all --check`, workspace clippy and `test-hooks` clippy passed with warnings
-  denied. Release workspace tests: 219 Hub + 206 core + 2 sample tests passed, 4 existing
-  ignores. Both merge regressions failed against targeted scratch reverts.
-- Two renders of 440 PNGs were byte-identical; `shots-check` reported 0 bad. Reviewed the
-  small Install menu, long versions, filter states, close offers and notes focus in both
-  themes. Shots are not owner approval.
+  denied. Release workspace tests: 219 Hub + 216 core + 2 sample tests passed, 4 existing
+  ignores. The self-update tests (size check, no `.new` from `stage`, leftovers removed, a failed
+  swap leaves no `.new`) failed against targeted scratch reverts. One run of `detect`'s
+  `a_record_whose_exe_vanished_falls_through` failed once in the first full run and passed in
+  every run after (seven more); the cause was not found.
+- Two renders of 440 PNGs were byte-identical; `shots-check` reported 0 bad. The v0.1.8 and the
+  `a86a6d1` builds render the same 440 PNGs byte for byte. Reviewed the small Install menu, long
+  versions, filter states, close offers and notes focus in both themes. Shots are not owner
+  approval.
+- A live `--behind` scratch run (HUB_DATA, fake github root, the exe copied outside the target
+  folder) took Hub's own update end to end: check, download, `hub.exe.download` written, Restart
+  now, the shared swap (`.old` kept), relaunch with `--restarted`, `.old` cleared by the new
+  process. The owner's real uninstall entry was not touched.
 - Live `--behind` scratch runs with posted Windows input: caption activates on release,
   not on press, drag-away or focus loss. At 520×360 the small overflow opens on release;
   Install starts only on the same-target release and copies a verified inert payload to
   the fake programs folder. Notes retries from keyboard focus and reopens from cache.
   Caption/menu and small-menu/row motion both settled at 0 ms CPU over two seconds.
 
-Seven interleaved Windows `--behind --no-session --demo main --exit-after-ms 5000 --trace`
+Measured again for D-047 and D-048 (12 interleaved first-frame runs per build, 7 for memory and
+CPU): v0.1.8 and the `a86a6d1` build agree: first frame 50.2-58.6 ms and 51.8-60.5 ms (the
+7-run set had two `a86a6d1` runs at 95.6 and 99.9 ms on a busy PC; v0.1.8 had none), private
+memory 10.5-10.7 MiB, CPU after the window opens 0 ms (a 15.6 ms tick in some runs of both). The test-hooks exe is
+4,875,264 bytes (+360,448: +347,648 the pin, +12,800 the updater's install path). "Restart now"
+now reads, hashes twice, writes and syncs the exe on the engine's thread: 28.7 ms for a 4.8 MB
+file in a scratch run.
+
+Earlier, seven interleaved Windows `--behind --no-session --demo main --exit-after-ms 5000 --trace`
 runs per build, release with `test-hooks` and fresh scratch roots. Baseline is `v0.1.7`;
 after is v0.1.8 (shared at `7613c96`, the settings-card focus fix, mdmail).
 
@@ -96,6 +113,11 @@ memory, focused backdrop and live network were not measured.
 
 ## Not verified or still at risk
 
+- Hub's own update through `updater::install` has run only in a scratch (fake github, a copy of
+  the exe), never on the owner's installed Hub; `record_version` was not run against a real
+  entry (the owner's shows 0.1.0), only its guards (running installed exe, entry's
+  `InstallLocation`, `HUB_DATA`, not on quit: D-049) are tested. The shared install lock and
+  crash-safe swap (CS19, CS20) are not in `a86a6d1`; they reach Hub with a later pin bump.
 - No owner approval of the final UI in a real window. Real install/update/rollback, focused
   Mica/Acrylic, native tray/balloon usability and Explorer restarts were not exercised by
   this merge. Physical monitor changes and mixed DPI have not been tested on hardware.

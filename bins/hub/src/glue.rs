@@ -2136,11 +2136,12 @@ impl Engine {
     }
 
     /// Hub is ending (not restarting): a downloaded update is swapped in now, when no install
-    /// runs, so the next start is the new Hub. True when it was.
+    /// runs, so the next start is the new Hub. True when it was. The installed-apps entry is not
+    /// written on this path (a quit can come from the uninstaller).
     pub fn apply_hub_on_quit(&mut self) -> bool {
         match self.own.status.clone() {
             Status::Ready(s) if self.fixed.is_none() => {
-                selfupdate::apply_when_idle(&s, self.installing()) == Apply::Swapped
+                selfupdate::apply_on_quit(&s, self.installing()) == Apply::Swapped
             }
             _ => false,
         }

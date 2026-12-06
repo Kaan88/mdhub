@@ -62,9 +62,15 @@ fn world(name: &str) -> (Fx, PathBuf) {
     (fx, exe)
 }
 
+/// Where Hub's verified download waits beside the exe until it is applied (not `.new`, which is
+/// the shared updater's, written when it swaps).
 fn staged_of(exe: &Path) -> PathBuf {
+    hub_core::selfupdate::downloaded(exe)
+}
+
+fn with_suffix(exe: &Path, suffix: &str) -> PathBuf {
     let mut s = exe.as_os_str().to_os_string();
-    s.push(".new");
+    s.push(suffix);
     PathBuf::from(s)
 }
 
@@ -115,6 +121,14 @@ fn restart_now_swaps_the_exe_in_and_asks_for_a_restart() {
     fx.cmd(Cmd::HubRestart);
     assert_eq!(fx.eng.take_restart().as_deref(), Some(exe.as_path()));
     assert_eq!(std::fs::read(&exe).unwrap(), b"new hub bytes");
+    // The shared updater's swap: the old exe is kept as `.old` for the next start to clear, and
+    // neither a `.new` nor the spent download is left.
+    assert_eq!(
+        std::fs::read(with_suffix(&exe, ".old")).unwrap(),
+        b"old hub"
+    );
+    assert!(!with_suffix(&exe, ".new").exists());
+    assert!(!staged_of(&exe).exists());
     assert!(fx.eng.take_restart().is_none(), "asked once");
     assert!(fx.vm().banner.is_none());
 }
