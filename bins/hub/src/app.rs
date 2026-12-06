@@ -751,6 +751,22 @@ impl App {
         }
     }
 
+    /// A right press: on a row or tile, it is selected and its menu opens at its "..." button.
+    /// Anywhere else, and over the card or an open menu, it does nothing.
+    fn context_press(&mut self) {
+        if self.settings.is_open() || self.popup.is_open() {
+            return;
+        }
+        let PointerTarget::Control(hit) = self.pointer_target() else {
+            return;
+        };
+        if let Some(i) = context_row(hit) {
+            self.cancel_press();
+            self.apply(Cmd::Select(i));
+            self.open_popup(i);
+        }
+    }
+
     fn open_popup(&mut self, i: usize) {
         let Some(app) = self.vm.apps.get(i) else {
             return;
@@ -788,6 +804,10 @@ impl App {
         }
         let ctrl = self.mods.control_key();
         let shift = self.mods.shift_key();
+        if let Some(i) = menu_key_row(&ev.logical_key, Mods::from_winit(self.mods), &self.vm) {
+            self.open_popup(i);
+            return;
+        }
         if let Some(retry) = self.engine.notes_input() {
             if let Some(key) = map_key(&ev) {
                 self.notes_key(key, shift, ev.repeat, retry);
@@ -856,6 +876,23 @@ fn closes_popup(ev: &WindowEvent) -> bool {
             | WindowEvent::ScaleFactorChanged { .. }
             | WindowEvent::MouseWheel { .. }
     )
+}
+
+/// The row a right press on `hit` opens the menu of: a row's or tile's body, button or "...".
+fn context_row(hit: Hit) -> Option<usize> {
+    match hit {
+        Hit::Row(i) | Hit::Action(i, _) | Hit::Menu(i) => Some(i),
+        _ => None,
+    }
+}
+
+/// The row whose menu the Menu key or Shift+F10 opens: the selected one, in the list (not the
+/// release notes view, which has no row menu).
+fn menu_key_row(key: &WKey, mods: Mods, vm: &Vm) -> Option<usize> {
+    (mdshared_ui::keys::opens_context_menu(key, mods)
+        && vm.notes.is_none()
+        && vm.sel < vm.apps.len())
+    .then_some(vm.sel)
 }
 
 fn reveals_selection(cmd: &Cmd, query_changed: bool) -> bool {
@@ -1069,6 +1106,11 @@ impl ApplicationHandler<Event> for App {
                 button: MouseButton::Left,
                 ..
             } => self.mouse_release(),
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Right,
+                ..
+            } => self.context_press(),
             WindowEvent::MouseWheel { delta, .. } => {
                 let dy = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y * ROW_H,
@@ -1671,6 +1713,46 @@ mod tests {
     use super::*;
     use winit::dpi::PhysicalSize;
     use winit::window::{CursorIcon, Theme};
+
+    #[test]
+    fn a_right_press_on_a_row_or_its_buttons_opens_that_rows_menu() {
+        assert_eq!(context_row(Hit::Row(2)), Some(2));
+        assert_eq!(
+            context_row(Hit::Action(1, crate::vm::Act::Install)),
+            Some(1)
+        );
+        assert_eq!(context_row(Hit::Menu(3)), Some(3));
+        for h in [
+            Hit::None,
+            Hit::Drag,
+            Hit::Settings,
+            Hit::Filter,
+            Hit::CheckNow,
+        ] {
+            assert_eq!(context_row(h), None, "{h:?}");
+        }
+    }
+
+    #[test]
+    fn the_menu_key_and_shift_f10_open_the_selected_rows_menu() {
+        let mut vm = demo::build("main", View::List).unwrap();
+        vm.sel = 1;
+        let menu = WKey::Named(NamedKey::ContextMenu);
+        let f10 = WKey::Named(NamedKey::F10);
+        let shift = Mods {
+            shift: true,
+            ..Mods::default()
+        };
+        assert_eq!(menu_key_row(&menu, Mods::default(), &vm), Some(1));
+        assert_eq!(menu_key_row(&f10, shift, &vm), Some(1));
+        assert_eq!(menu_key_row(&f10, Mods::default(), &vm), None, "F10 alone");
+        assert_eq!(
+            menu_key_row(&WKey::Named(NamedKey::Enter), Mods::default(), &vm),
+            None
+        );
+        vm.apps.clear();
+        assert_eq!(menu_key_row(&menu, Mods::default(), &vm), None, "no rows");
+    }
 
     /// `hub --quit` reaches the running Hub's listener as a request whose sender is `QUIT_FROM`,
     /// and a plain second launch (no request) does not look like one.
