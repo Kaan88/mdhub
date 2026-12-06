@@ -429,3 +429,32 @@ is still found by its key. No migration of `installed.ini`'s `[barbican]` sectio
 Hub has no record, so an old install shows as not installed until the first mdmail setup runs over
 it or Adopt is pressed; the stale section is harmless. Would change: the owner asking for a
 rename-on-load migration.
+
+## D-047 Pin shared at a86a6d1 (2026-12-06)
+Moves all four crates together from `7613c96` to `a86a6d1108169e39c0c6cbf2c546adc4b46b2541`
+(supersedes D-045's pin). What it brings that Hub uses: the updater's cargo-build detection
+(`CACHEDIR.TAG`, not a folder's name), an optional `P.size` in the manifest (checked before the
+hash), the macOS bundle updater (unused here). Hub's source needed no change for the bump itself.
+`Cargo.lock` gains transitive crates only: `unicode-normalization` and `tinyvec` (through
+`mdshared-ui`), `xxhash-rust` (through `notify` 9, which `mdshared-app` bumped from 8.2.1), and
+`notify-types` 2.3.1; no direct dependency (D-006 holds). The exe grows by 347,648 bytes; first
+frame, private memory and idle CPU are unchanged and all 440 shots are byte-identical to the
+`7613c96` build's. Would change: a shared change that breaks Hub's build, tests or shots.
+
+## D-048 Hub's own update goes through the shared updater's install (2026-12-06)
+Refines D-022. Hub still checks, downloads and verifies ahead of time and swaps only when the owner
+asks and no install runs, but the swap, the staging of `.new`, the put-back on failure and the
+removal of `.old`/`.new` are now `mdshared_app::updater::{install, clean_up}` (so the shared
+install lock and crash-safe swap, roadmap CS19 and CS20, reach Hub with a later pin bump). The
+shared `install` downloads and swaps in one call, so Hub's pre-download is kept: `stage` writes the
+verified file as `hub.exe.download` (not `.new`), and `apply_when_idle` hands its bytes to `install`
+as the "network". A download never applied is removed at the next start with the shared leftovers.
+`uninstall_key` is no longer None: it is the Inno `AppId` of `packaging/windows/hub.iss` (per
+user), so `record_version` keeps the version in Windows' list of installed apps current after a
+self-update. It is written only for the exe this process runs from and never when `HUB_DATA` is
+set (CLAUDE.md rule 4: a scratch run must not write the owner's real entry). Unchanged: the pin of
+every download under Hub's releases path, the trial manifest variable, `relaunch`. Not moved:
+`install.rs` places other apps' files with the shared `selfupdate::{swap_in, remove_any}` primitives
+because it needs progress, per-file cache, rollback copies and setup installers that `install`
+(whole body in memory, no rollback) does not give; those primitives are where the shared lock
+will land. Would change: a shared stage-only call, or an `install` with progress and rollback.

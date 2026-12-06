@@ -8,10 +8,13 @@ updates itself from it). `v0.1.0` to `v0.1.3` are published from it, each with t
 ## What Hub's own release carries (self-update is built and has run once)
 
 - `hub-update.txt`: format 1 of the shared updater (`mdshared_app::updater`), one executable, no
-  engine, no uninstall entry. Hub reads it from the single constant `selfupdate::MANIFEST_URL`,
+  engine; the installer's uninstall entry is named by the app, not the manifest (D-048). Hub reads
+  it from the single constant `selfupdate::MANIFEST_URL`,
   `https://github.com/Kaan88/mdhub/releases/latest/download/hub-update.txt`; `HUB_UPDATE_MANIFEST`
   names another to try a release before it is the latest. Downloads must lie under that
-  repository's `releases/download/` path.
+  repository's `releases/download/` path. Do not add `windows-x86_64.size` to it yet: the shared
+  parser from before `a86a6d1` (every Hub released so far, up to v0.1.8) rejects a manifest with
+  a key it does not know, so the key waits until no such Hub is meant to update.
 - `hub.txt`: Hub's own entry in the family's format, written by `tools/write-hub-txt.ps1`.
 - `Hub-Setup-<v>.exe` and `hub.exe` (the portable one).
 - `.github/workflows/release.yml` writes both text files with `tools/write-hub-update.ps1` and
