@@ -24,6 +24,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+/// Hub's own update could not be swapped in because another updater holds its lock; the update
+/// stays ready for Restart now.
+pub const BUSY: &str = "Another copy of Hub is installing an update. Try again later.";
+
 /// Why "Update Hub" is disabled on a copy that was not installed.
 pub const NOT_INSTALLED: &str = "This copy was not installed, so it cannot update itself.";
 
@@ -2119,6 +2123,10 @@ impl Engine {
             Apply::Deferred => {
                 self.own.when_idle = true;
                 self.notice = Some("Hub restarts when the installs are done".to_string());
+            }
+            Apply::Busy => {
+                self.own.when_idle = false;
+                self.notice = Some(BUSY.to_string());
             }
             Apply::Swapped => {
                 self.own.when_idle = false;
