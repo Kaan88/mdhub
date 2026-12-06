@@ -468,3 +468,13 @@ the same way but writes nothing, because a quit can come from the uninstaller (`
 `reg add /f` would recreate the key Inno is deleting. The cost is that a swap on quit leaves
 Settings' version stale until the next update through Restart now. Would change: Hub telling the
 quit of an uninstall from an ordinary quit, or recording at the next start.
+
+## D-050 Claude Workers is the ninth catalog app (2026-12-06)
+Extends the catalog scope of D-042. `Kaan88/claude-workers` ships a per-user Inno setup
+that installs `claude-workers.exe` under `%LOCALAPPDATA%\Programs\Claude Workers` and registers
+the bundled Claude Code MCP bridge. Use the setup for installs and updates so it can do both.
+The stable uninstall key is `{a95ad41d-45dc-4d47-a6bc-67ba26bd9cd9}_is1`. Inno's close
+filter covers the desktop exe, so Hub uses `setup_closes_app` (D-029). The icon comes from the
+app's `packaging/icons/model-gateway-128.png`. The first public release supplies the sample
+manifest. The default window grows by 52 logical px to 860×764 to keep the details visible
+with nine rows, extending D-037 and D-042. Would change: a new installer or install folder.
