@@ -28,6 +28,9 @@ use std::time::{Duration, Instant};
 /// stays ready for Restart now.
 pub const BUSY: &str = "Another copy of Hub is installing an update. Try again later.";
 
+/// The most characters the filter box holds.
+pub const FILTER_MAX: usize = 40;
+
 /// Why "Update Hub" is disabled on a copy that was not installed.
 pub const NOT_INSTALLED: &str = "This copy was not installed, so it cannot update itself.";
 
@@ -1103,6 +1106,24 @@ impl Engine {
         &self.filter
     }
 
+    /// The filter box's text after an edit in its field (typing, paste, cut, undo): kept to
+    /// [`FILTER_MAX`] characters with no control characters, and the selection back at the top
+    /// when it changed. True when it changed.
+    pub fn set_filter(&mut self, text: &str) -> bool {
+        let t: String = text
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(FILTER_MAX)
+            .collect();
+        if t == self.filter {
+            return false;
+        }
+        self.filter = t;
+        self.sel = 0;
+        self.sel_touched = false;
+        true
+    }
+
     pub fn notes_input(&self) -> Option<bool> {
         self.notes
             .as_ref()
@@ -1230,6 +1251,7 @@ impl Engine {
             updates,
             filter: self.filter.clone(),
             filter_focus: self.filter_focus,
+            filter_field: None,
             apps,
         }
     }
@@ -1416,7 +1438,7 @@ impl Engine {
                 changed
             }
             Cmd::FilterChar(c) => {
-                if self.filter.chars().count() < 40 {
+                if self.filter.chars().count() < FILTER_MAX {
                     self.filter.push(c);
                     self.sel = 0;
                     self.sel_touched = false;

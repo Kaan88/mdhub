@@ -25,6 +25,7 @@ use mdshared_ui::cursor::{Cursor, CursorState};
 use mdshared_ui::gfx::{Gfx, Painter, Rect};
 use mdshared_ui::keys::{Mods, key_name};
 use mdshared_ui::settings::Outcome;
+use mdshared_ui::textfield::{FieldArea, FieldInput, FieldOutcome};
 use mdshared_ui::theme::{DARK, LIGHT, Palette};
 use mdshared_ui::window::edge_at;
 use std::num::NonZeroU32;
@@ -85,6 +86,10 @@ struct App {
     nsig: Option<(&'static str, String, u8)>,
     /// The pointer on the notes scrollbar: a thumb held, or a track held and repeating.
     nbar: mdshared_ui::scroll::BarPointer,
+    /// The filter box's field (text, caret, selection, undo) and its pointer, keys and edit menu.
+    /// The engine keeps the filter itself; an edit here is handed to it ([`Self::filter_outcome`]).
+    filter_field: crate::vm::FilterField,
+    filter_in: FieldInput,
     notes_focus: Hit,
     /// The last position inside this window; leaving invalidates it across redraws.
     mouse: Option<(f32, f32)>,
@@ -220,6 +225,39 @@ impl App {
         self.check_restart();
     }
 
+    /// The filter box's field as last drawn, for its input; None while the box is closed.
+    fn filter_area(&self) -> Option<FieldArea> {
+        let r = self.layout.filter_rect?;
+        Some(self.filter_field.0.input_area(r, self.scale))
+    }
+
+    /// What the filter field did: a press on it gives it the keyboard, an edit becomes the
+    /// engine's filter (and shows the selection, as typing did), anything else draws again.
+    fn filter_outcome(&mut self, o: FieldOutcome) {
+        if o == FieldOutcome::Focus {
+            self.apply(Cmd::FocusFilter);
+        }
+        if o == FieldOutcome::Edited {
+            let text = self.filter_field.0.text().to_string();
+            if self.engine.set_filter(&text) {
+                self.invalidate_press();
+                let vm = self.engine.vm(check::now());
+                self.scroll = reveal_selection(&vm, self.logical(), self.scroll);
+            }
+            self.sync_filter_field();
+        }
+        self.dirty |= o.redraw();
+    }
+
+    /// The field shows the engine's filter: a clear, Escape or the length cap there reaches it.
+    fn sync_filter_field(&mut self) {
+        if self.filter_field.0.text() != self.engine.filter() {
+            let text = self.engine.filter().to_string();
+            self.filter_field.0.field_mut().set_text(&text);
+            self.dirty = true;
+        }
+    }
+
     fn raise(&self) {
         if let Some(w) = &self.window {
             w.set_minimized(false);
@@ -282,8 +320,10 @@ impl App {
             self.motion.painted = None;
         }
         let pal = self.pal();
+        self.sync_filter_field();
         let mut vm = self.engine.vm(check::now());
         vm.maximized = window.is_maximized();
+        vm.filter_field = Some(self.filter_field.clone());
         if let Some(armed) = &self.armed {
             vm.pointer.held = armed.live_hit(&vm).unwrap_or(Hit::None);
         }
@@ -342,6 +382,16 @@ impl App {
         self.nview = layout.notes_view_h;
         self.nscroll = self.nscroll.clamp(0.0, self.nmax);
         demo::draw_overlays(&mut p, &pal, area, &vm, &layout);
+        // The field after its draw keeps the scroll that shows its caret.
+        if let Some(f) = layout.filter_field.take()
+            && f.0.text() == self.filter_field.0.text()
+        {
+            self.filter_field = f;
+        }
+        if layout.filter_rect.is_none() {
+            self.filter_in.cancel();
+        }
+        self.filter_in.draw_menu(&mut p, &pal, area);
         let anim = &mut motion.anim;
         let menu = self.popup.draw(anim, "row-menu", |m, t, anim| {
             m.draw(&mut p, &pal, area, t, anim)
@@ -413,6 +463,21 @@ impl App {
 
     fn cursor_moved(&mut self, x: f32, y: f32) {
         self.mouse = Some((x, y));
+        if let Some(area) = self.filter_area()
+            && (self.filter_in.is_dragging() || self.filter_in.menu_open())
+        {
+            let gfx = self.gfx.get_or_insert_with(Gfx::new);
+            let o = self.filter_in.pointer_move(
+                self.filter_field.0.field_mut(),
+                gfx,
+                area,
+                (x, y),
+                Instant::now(),
+            );
+            self.filter_outcome(o);
+            self.sync_pointer();
+            return;
+        }
         if self.nbar.held().is_some() {
             // The thumb follows the pointer, a held track follows where it pages towards.
             let bars = crate::changelog::bars(&self.layout);
@@ -482,6 +547,9 @@ impl App {
     fn mouse_press(&mut self) {
         self.cancel_press();
         let Some((x, y)) = self.mouse else { return };
+        if self.filter_press(x, y) {
+            return;
+        }
         let Some(window) = self.window.clone() else {
             return;
         };
@@ -540,6 +608,20 @@ impl App {
     }
 
     fn mouse_release(&mut self) {
+        if let (Some(area), Some(at)) = (self.filter_area(), self.mouse)
+            && self.filter_in.is_dragging()
+        {
+            let gfx = self.gfx.get_or_insert_with(Gfx::new);
+            let o = self.filter_in.release(
+                self.filter_field.0.field_mut(),
+                gfx,
+                area,
+                at,
+                Instant::now(),
+            );
+            self.filter_outcome(o);
+            return;
+        }
         self.end_bar_drag();
         let settings_pressed = std::mem::take(&mut self.settings_pressed);
         let menu_press = self.menu_press.take();
@@ -769,10 +851,57 @@ impl App {
         }
     }
 
+    /// A left press, given first to the filter field: its open edit menu takes any press, and a
+    /// press in the box (not on its clear button, which is a button of Hub's) places the caret,
+    /// starts a selection and gives the box the keyboard. True when the field took it.
+    fn filter_press(&mut self, x: f32, y: f32) -> bool {
+        let Some(area) = self.filter_area() else {
+            return false;
+        };
+        let hit = self.pointer_target().hit();
+        if !self.filter_in.menu_open() && hit != Hit::Filter {
+            self.dirty |= self.filter_in.other_press((x, y)).redraw();
+            return false;
+        }
+        let mods = Mods::from_winit(self.mods);
+        let gfx = self.gfx.get_or_insert_with(Gfx::new);
+        let o = self.filter_in.press(
+            self.filter_field.0.field_mut(),
+            gfx,
+            area,
+            (x, y),
+            mods,
+            Instant::now(),
+        );
+        self.filter_outcome(o);
+        o.taken()
+    }
+
+    /// A right press on the filter box opens its edit menu (Undo, Redo, Cut, Copy, Paste,
+    /// Select all). True when the field took it.
+    fn filter_context(&mut self) -> bool {
+        let (Some(area), Some(at)) = (self.filter_area(), self.mouse) else {
+            return false;
+        };
+        if !self.filter_in.menu_open() && self.pointer_target().hit() != Hit::Filter {
+            return false;
+        }
+        let gfx = self.gfx.get_or_insert_with(Gfx::new);
+        let o = self.filter_in.secondary_press(
+            self.filter_field.0.field_mut(),
+            gfx,
+            area,
+            at,
+            Instant::now(),
+        );
+        self.filter_outcome(o);
+        o.taken()
+    }
+
     /// A right press: on a row or tile, it is selected and its menu opens at its "..." button.
     /// Anywhere else, and over the card or an open menu, it does nothing.
     fn context_press(&mut self) {
-        if self.settings.is_open() || self.popup.is_open() {
+        if self.settings.is_open() || self.popup.is_open() || self.filter_context() {
             return;
         }
         let PointerTarget::Control(hit) = self.pointer_target() else {
@@ -822,6 +951,23 @@ impl App {
         }
         let ctrl = self.mods.control_key();
         let shift = self.mods.shift_key();
+        if (self.engine.filter_focus() || self.filter_in.menu_open())
+            && let (Some(area), Some(k)) = (self.filter_area(), key_name(&ev.logical_key))
+        {
+            let gfx = self.gfx.get_or_insert_with(Gfx::new);
+            let o = self.filter_in.key(
+                self.filter_field.0.field_mut(),
+                gfx,
+                area,
+                &k,
+                Mods::from_winit(self.mods),
+                ev.text.as_deref(),
+            );
+            if o.taken() {
+                self.filter_outcome(o);
+                return;
+            }
+        }
         if let Some(i) = menu_key_row(&ev.logical_key, Mods::from_winit(self.mods), &self.vm) {
             self.open_popup(i);
             return;
@@ -833,19 +979,6 @@ impl App {
             return;
         }
         let focus = self.engine.filter_focus();
-        if focus
-            && !ctrl
-            && let Some(t) = &ev.text
-        {
-            let mut typed = false;
-            for c in t.chars().filter(|c| !c.is_control()) {
-                typed = true;
-                self.apply(Cmd::FilterChar(c));
-            }
-            if typed {
-                return;
-            }
-        }
         let cols = match self.vm.view {
             View::List => 1,
             v => crate::grid::geometry(v, self.logical().0).0,
@@ -1084,6 +1217,7 @@ impl ApplicationHandler<Event> for App {
                     self.refresh_motion_policy();
                 }
                 if !focused {
+                    self.dirty |= self.filter_in.cancel();
                     self.end_bar_drag();
                     self.end_settings_press();
                     self.cancel_press();
@@ -1213,6 +1347,18 @@ impl ApplicationHandler<Event> for App {
             self.dirty = true;
         }
         self.bar_tick(Instant::now());
+        if self
+            .filter_in
+            .deadline()
+            .is_some_and(|t| Instant::now() >= t)
+            && let Some(area) = self.filter_area()
+        {
+            let gfx = self.gfx.get_or_insert_with(Gfx::new);
+            let o = self
+                .filter_in
+                .tick(self.filter_field.0.field_mut(), gfx, area, Instant::now());
+            self.filter_outcome(o);
+        }
         if self.dirty
             && let Some(w) = &self.window
         {
@@ -1223,6 +1369,7 @@ impl ApplicationHandler<Event> for App {
             .into_iter()
             .chain(self.motion.due)
             .chain(self.nbar.deadline())
+            .chain(self.filter_in.deadline())
             .min();
         if let Some(t) = self.closing {
             until = Some(until.map_or(t, |u| u.min(t)));
@@ -1646,6 +1793,8 @@ pub fn run(mut args: Args, started: Instant) -> i32 {
         nmax: 0.0,
         nview: 0.0,
         nbar: crate::changelog::bar_pointer(),
+        filter_field: crate::vm::FilterField::new(),
+        filter_in: FieldInput::new().undo_rows(true),
         notes_focus: Hit::None,
         nsig: None,
         mouse: None,
