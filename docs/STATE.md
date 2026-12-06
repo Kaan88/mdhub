@@ -5,11 +5,12 @@ Current checkout only; `git log` is the history.
 ## Release and scope
 
 - Latest Hub release: **v0.1.8**, `Kaan88/mdhub`. Its Windows installer, `hub.exe`,
-  `hub-update.txt` and `hub.txt` are published from the tag; everything below is in it.
+  `hub-update.txt` and `hub.txt` are published from the tag.
   The owner previously verified an installed copy and the v0.1.0 → v0.1.1 self-update.
-- Eight compiled-in apps: mdedit, mdview, Sprawl, Inbound, Purge, mdmail, Claude Switch and
-  Sözlük (D-035, D-042, D-046). Checked-in manifests under `tools/samples/` parse and round-trip. mdmail and
-  Claude Switch have no checked-in release sample (Sözlük's is its v0.3.0 `hub.txt`); without a manifest Hub offers no install.
+- Nine compiled-in apps: mdedit, mdview, Sprawl, Inbound, Purge, mdmail, Claude Switch, Sözlük
+  and Claude Workers (D-035, D-042, D-046, D-050). mdmail, Claude Switch and Claude Workers have
+  no checked-in release sample. Claude Workers gets an install offer when its public latest
+  release carries `hub.txt`.
 - Hub reads each app's latest release on GitHub; mdedit and mdview have the legacy fallback
   (D-003). Hub verifies the download before placing or running it. No other servers or accounts.
 - `hub-core` owns manifest, detection, transport, installation, rollback and persistent state.
@@ -27,7 +28,7 @@ Current checkout only; `git log` is the history.
   progress animate; list/grid and notes content crossfade; row menus, the settings card and
   the interval dropdown enter and exit. The loop wakes only for a pending deadline, reduced
   motion snaps, and shots use settled endpoints. Tested motion goes idle after settling.
-- **Window placement (D-037):** default 860×712 logical px, minimum 520×360. Close-to-tray and
+- **Window placement (D-037, D-050):** default 860×764 logical px, minimum 520×360. Close-to-tray and
   quit save the normal position, logical client size and maximized state. Restore uses the
   current work areas; an inaccessible saved position falls back to a centered default.
   `--size` and demos bypass saved placement. The caption shows Restore when maximized.
@@ -62,9 +63,15 @@ Current checkout only; `git log` is the history.
   only; the content stays opaque. Backdrop demos use a stand-in, not the Windows compositor.
 - Purge's per-machine Inno release has `hub.txt` and two helpers in the wait list. mdmail
   is per-user. Claude Switch's setup does not close its terminal sessions. App-close consent
-  covers one install; rollback of an open app is refused (D-025/D-026).
+  covers one install; rollback of an open app is refused (D-025/D-026). Claude Workers' Inno
+  setup bundles and registers the Claude Code bridge. The app is uninstalled through Windows.
 
 ## Windows verification
+
+- Claude Workers (D-050): 439 workspace tests passed, with four existing ignores. Both new tests
+  caught their targeted reverts. The 452-shot suite passed, and the new demo was reviewed in both themes.
+  Seven interleaved scratch launches moved the first-frame median from 80.3 to 80.0 ms and
+  private memory at open from 10.8 to 11.3 MiB. Both builds used 0 ms CPU in two 2.2 s idle samples.
 
 - `cargo fmt --all --check`, workspace clippy and `test-hooks` clippy passed with warnings
   denied. Release workspace tests: 219 Hub + 216 core + 2 sample tests passed, 4 existing
@@ -138,5 +145,5 @@ memory, focused backdrop and live network were not measured.
 
 1. Keep first-frame, open/idle memory and CPU checks; watch the exe size shared adds.
 2. Get owner review of the polished window and a real tray/backdrop pass outside agent tests.
-3. Verify published release manifests and add samples as mdmail and Claude Switch ship them. Sözlük's repository is public
-   (D-044), so Hub reads its releases.
+3. Verify published release manifests and add samples as mdmail, Claude Switch and Claude Workers ship them.
+   Sözlük's repository is public (D-044), so Hub reads its releases.
