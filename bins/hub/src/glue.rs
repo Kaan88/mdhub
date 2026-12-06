@@ -24,6 +24,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+/// Why "Update Hub" is disabled on a copy that was not installed.
+pub const NOT_INSTALLED: &str = "This copy was not installed, so it cannot update itself.";
+
 /// What the worker threads and the shell tell the engine.
 #[derive(Clone, Debug)]
 pub enum Event {
@@ -2306,10 +2309,7 @@ impl Engine {
 
     fn settings_model(&self) -> crate::settings::Model {
         let (hub_status, hub_button) = match (&self.own.exe, &self.own.status) {
-            (None, _) => (
-                "This copy was not installed, so it cannot update itself.".to_string(),
-                "Update Hub",
-            ),
+            (None, _) => (String::new(), "Update Hub"),
             (Some(_), s @ Status::Ready(_)) => (s.label(), "Restart now"),
             (Some(_), Status::None) => (
                 if self.last_check.is_some() {
@@ -2330,6 +2330,7 @@ impl Engine {
             version: env!("CARGO_PKG_VERSION").to_string(),
             hub_status,
             hub_button,
+            hub_disabled: self.own.exe.is_none().then(|| NOT_INSTALLED.to_string()),
         }
     }
 
@@ -2337,6 +2338,11 @@ impl Engine {
     /// what it shows, so a change made through the tray menu appears in it.
     pub fn settings_rows(&self) -> Vec<SettingRow> {
         crate::settings::rows(&self.settings_model())
+    }
+
+    /// Why "Update Hub" is disabled in the card, or `None` when it can be pressed.
+    pub fn settings_disabled(&self) -> Option<String> {
+        self.settings_model().hub_disabled
     }
 
     /// A change made in the card: applied and saved. False for an id or a value that is not one.
@@ -2361,7 +2367,7 @@ impl Engine {
     /// A button of the card was pressed: "Update Hub" restarts into a downloaded update, or looks
     /// for one (Hub's own manifest is the first request of any check).
     pub fn setting_action(&mut self, id: u32) -> bool {
-        if id != crate::settings::UPDATE_HUB || self.fixed.is_some() {
+        if id != crate::settings::UPDATE_HUB || self.fixed.is_some() || self.own.exe.is_none() {
             return false;
         }
         if matches!(self.own.status, Status::Ready(_)) {

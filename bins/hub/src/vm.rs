@@ -75,8 +75,9 @@ pub struct Vm {
     /// The notes control reached with Tab, if any.
     pub notes_focus: Hit,
     /// A picture of the settings card over the window (`--demo settings-...`): its rows and the
-    /// category shown. The real window keeps a form of its own, so this is None there.
-    pub settings: Option<(Vec<mdshared_ui::settings::Row>, usize)>,
+    /// category shown, and why "Update Hub" is disabled, if it is. The real window keeps a form of
+    /// its own, so this is None there.
+    pub settings: Option<(Vec<mdshared_ui::settings::Row>, usize, Option<String>)>,
     /// Settled overlay specimens; never supplied by a live engine.
     pub demo_menu: bool,
     pub demo_dropdown: bool,

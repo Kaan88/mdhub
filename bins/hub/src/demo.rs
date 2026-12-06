@@ -24,6 +24,7 @@ pub const NAMES: &[&str] = &[
     "settings-general",
     "settings-updates",
     "settings-about",
+    "settings-not-installed",
     "settings-interval-menu",
     "row-menu",
     "small-install-menu",
@@ -103,8 +104,9 @@ pub fn draw_overlays(
             &mut crate::motion::still(),
         );
     }
-    if let Some((rows, page)) = &vm.settings {
+    if let Some((rows, page, disabled)) = &vm.settings {
         let mut card = settings::Card::new(rows.clone(), *page);
+        card.set_update_disabled(disabled.clone());
         if vm.demo_dropdown {
             card.layout(p, area);
             card.open_dropdown(settings::INTERVAL);
@@ -484,9 +486,15 @@ pub fn build(name: &str, view: View) -> Option<Vm> {
             v
         }
         // The sliders button's card over the main window; the About page with Hub's own update
-        // downloaded and its banner showing.
-        "settings-general" | "settings-updates" | "settings-about" | "settings-interval-menu" => {
+        // downloaded and its banner showing; the About page of a copy that was not installed, its
+        // "Update Hub" disabled.
+        "settings-general"
+        | "settings-updates"
+        | "settings-about"
+        | "settings-interval-menu"
+        | "settings-not-installed" => {
             let about = name == "settings-about";
+            let loose = name == "settings-not-installed";
             let mut v = build(if about { "banner" } else { "main" }, view)?;
             let m = settings::Model {
                 start: true,
@@ -501,13 +509,15 @@ pub fn build(name: &str, view: View) -> Option<Vm> {
                     "No update found at the last check".into()
                 },
                 hub_button: if about { "Restart now" } else { "Update Hub" },
+                hub_disabled: loose.then(|| crate::glue::NOT_INSTALLED.to_string()),
             };
             let page = match name {
                 "settings-updates" => 1,
-                "settings-about" => 2,
+                "settings-about" | "settings-not-installed" => 2,
                 _ => 0,
             };
-            v.settings = Some((settings::rows(&m), page));
+            let disabled = m.hub_disabled.clone();
+            v.settings = Some((settings::rows(&m), page, disabled));
             v.demo_dropdown = name == "settings-interval-menu";
             v
         }

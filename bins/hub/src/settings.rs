@@ -58,6 +58,9 @@ pub struct Model {
     pub hub_status: String,
     /// The label of the About button: "Update Hub", or "Restart now" once an update is ready.
     pub hub_button: &'static str,
+    /// Why "Update Hub" cannot be pressed (a copy that was not installed), or `None`. The row is
+    /// then drawn faint with this as its help line, and it ignores presses and keys.
+    pub hub_disabled: Option<String>,
 }
 
 /// The index into [`INTERVALS`] that shows `hours`: the same hours, or the nearest choice for a
@@ -105,7 +108,11 @@ pub fn rows(m: &Model) -> Vec<Row> {
         // An action row has no help line: where the update stands is part of the label.
         Row::action(
             UPDATE_HUB,
-            format!("Hub {} \u{b7} {}", m.version, m.hub_status),
+            if m.hub_disabled.is_some() {
+                format!("Hub {}", m.version)
+            } else {
+                format!("Hub {} \u{b7} {}", m.version, m.hub_status)
+            },
             m.hub_button,
         ),
     ]
@@ -158,6 +165,16 @@ impl Card {
 
     pub fn rows(&self) -> &[Row] {
         self.form.rows()
+    }
+
+    /// Disables "Update Hub" with `reason`, or enables it with `None` (`Model::hub_disabled`).
+    /// Returns whether that changed what the card shows.
+    pub fn set_update_disabled(&mut self, reason: Option<String>) -> bool {
+        if self.form.disabled_reason(UPDATE_HUB) == reason.as_deref() {
+            return false;
+        }
+        self.form.set_disabled(UPDATE_HUB, reason);
+        true
     }
 
     pub fn set_rows(&mut self, rows: Vec<Row>) {
@@ -378,6 +395,7 @@ mod tests {
             version: "0.1.0".into(),
             hub_status: "Up to date".into(),
             hub_button: "Update Hub",
+            hub_disabled: None,
         }
     }
 

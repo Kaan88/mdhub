@@ -608,8 +608,9 @@ impl App {
         self.end_bar_drag();
         self.cancel_press();
         self.popup.hide();
-        self.settings
-            .show(settings::Card::new(self.engine.settings_rows(), page));
+        let mut card = settings::Card::new(self.engine.settings_rows(), page);
+        card.set_update_disabled(self.engine.settings_disabled());
+        self.settings.show(card);
         self.dirty = true;
     }
 
@@ -620,6 +621,9 @@ impl App {
             let rows = self.engine.settings_rows();
             if f.rows() != rows.as_slice() {
                 f.set_rows(rows);
+                self.dirty = true;
+            }
+            if f.set_update_disabled(self.engine.settings_disabled()) {
                 self.dirty = true;
             }
         }
