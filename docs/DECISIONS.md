@@ -485,3 +485,22 @@ update themselves from its releases. The v0.1.7 release text, written while Söz
 private, now says Sözlük can be installed, on GitHub and in `docs/release-notes/0.1.7.md`. The
 Barbican-to-mdmail migration D-046 left open is dropped at the owner's word. Would change: the
 repository made private again.
+
+## D-052 Pin shared at 7804f59 and use its pieces where Hub drew its own (2026-12-07)
+Moves all four crates together from `a86a6d1` to `7804f59a1b49dcee0fed4148b13bff1269adcb37`,
+superseding D-047's pin; no new package in `Cargo.lock` (D-006 holds). Following
+`docs/toolkit-suggestions-2026-12.md`, Hub now uses the toolkit for: the disabled "Update Hub"
+row (`Form::set_disabled`) on a copy that was not installed, which no longer starts a check; the
+row menu from a right press, the Menu key and Shift+F10 (`keys::opens_context_menu`); the
+download and verify bars (`slider::draw_progress_with`); its own update and launch clean up under
+the installation's lock (`updater::Guarded`, CS19; one-step replace, CS20), with no uninstall key
+given to it so the entry is still written only as D-049 says, and a locked installation answered
+as `Apply::Busy` (the download kept, a notice shown); the release notes scrollbar
+(`scroll::BarPointer`, a held track repeats); the filter box (`FramedField` with the underline
+edge and undo, wired whole through `FieldInput`, the engine keeping the filter text, 40
+characters); tooltips with shortcuts on the buttons that show no name (`tooltip::Tooltip`,
+`Bubble::tip_shortcut`); and the release notes' text (`richtext::block`, real italics, code as
+a span highlight; a word wider than the column is broken with zero-width spaces because the block
+has no break-anywhere option). The filter's caret does not blink, so nothing runs at rest. Not
+adopted: the GTK host (no Linux window yet). Would change: a toolkit change that breaks Hub's
+build, tests or shots, or a cost to the budgets that the owner will not take.

@@ -108,8 +108,8 @@ fn markdown_link_labels_lay_out_like_plain_text_including_the_surrounding_style(
         parse("A [label](https://example.com) and ***[soft bold](https://example.com)***.");
     let plain = parse("A label and ***soft bold***.");
     assert_eq!(
-        layout(&mut p, &linked, 400.0),
-        layout(&mut p, &plain, 400.0)
+        layout(&mut p, inks(), &linked, 400.0),
+        layout(&mut p, inks(), &plain, 400.0)
     );
 }
 
@@ -248,14 +248,29 @@ fn random_bytes_and_random_markdown_never_panic() {
     with_painter(300, 300, |p| {
         for d in &docs {
             for w in [0.0, 1.0, 60.0, 200.0, 900.0] {
-                let l = layout(p, &parse(d), w);
+                let l = layout(p, inks(), &parse(d), w);
                 assert!(l.height.is_finite() && l.height >= 0.0);
             }
         }
         for w in [f32::NAN, f32::INFINITY, -5.0] {
-            let _ = layout(p, &parse("# a\nb c d"), w);
+            let _ = layout(p, inks(), &parse("# a\nb c d"), w);
         }
     });
+}
+
+fn inks() -> Inks {
+    Inks::of(&LIGHT)
+}
+
+/// The shaped blocks of a layout, with their place.
+fn riches(l: &Laid) -> Vec<(f32, f32, Rc<RichBlock>)> {
+    l.prims
+        .iter()
+        .filter_map(|p| match p {
+            Prim::Rich { x, y, block } => Some((*x, *y, block.0.clone())),
+            _ => None,
+        })
+        .collect()
 }
 
 #[test]
@@ -265,46 +280,30 @@ fn layout_wraps_to_the_column_and_every_construct_has_its_place() {
                    jumps over the lazy dog. The quick brown fox jumps over the lazy dog.\n\n\
                    - item\n  - nested item\n1. numbered\n\n```\ncode line\n```\n\n---\n\nend";
         let w = 260.0;
-        let l = layout(p, &parse(src), w);
+        let l = layout(p, inks(), &parse(src), w);
+        let rs = riches(&l);
+        // Title, paragraph, three items, "end".
+        assert_eq!(rs.len(), 6);
         // The paragraph took several lines, each inside the column.
-        let mut ys: Vec<f32> = l
-            .prims
-            .iter()
-            .filter_map(|p| match p {
-                Prim::Text { y, face, size, .. } if *face == Face::Ui && *size == BODY => Some(*y),
-                _ => None,
-            })
-            .collect();
-        ys.dedup();
-        assert!(ys.len() >= 5, "{ys:?}");
-        for pr in &l.prims {
-            if let Prim::Text {
-                x,
-                face,
-                size,
-                text,
-                ..
-            } = pr
-                && *face != Face::Mono
-            {
-                let tw = p.measure(*face, *size, text);
-                assert!(x + tw <= w + 2.0, "'{text}' runs to {}", x + tw);
+        let para = &rs[1].2;
+        assert!(para.lines().len() >= 3, "{}", para.lines().len());
+        for (x, _, b) in &rs {
+            for line in b.lines() {
+                assert!(
+                    x + line.left + line.width <= w + 2.0,
+                    "a line runs past the column"
+                );
             }
         }
-        // The heading is the large semibold one; the nested item is indented more.
-        assert!(
-            l.prims.iter().any(
-                |p| matches!(p, Prim::Text { face: Face::Semibold, size, .. } if *size > 20.0)
-            )
-        );
-        let x_of = |t: &str| {
-            l.prims.iter().find_map(|p| match p {
-                Prim::Text { x, text, .. } if text.starts_with(t) => Some(*x),
-                _ => None,
-            })
-        };
-        assert!(x_of("nested item").unwrap() > x_of("item").unwrap());
-        // Code: a block fill and the mono line; the rule; the height covers the last line.
+        // The heading is the large one: its line is taller than a body line.
+        assert!(rs[0].2.lines()[0].height > para.lines()[0].height);
+        // The nested item is indented more than its parent.
+        assert!(rs[3].0 > rs[2].0);
+        // Blocks stack: each starts at or below where the one before ended.
+        for pair in rs.windows(2) {
+            assert!(pair[1].1 >= pair[0].1 + pair[0].2.height() - 0.5);
+        }
+        // Code: a block fill and the mono line; the rule; the height covers the last block.
         assert!(l.prims.iter().any(|p| matches!(
             p,
             Prim::Bg {
@@ -316,74 +315,103 @@ fn layout_wraps_to_the_column_and_every_construct_has_its_place() {
             |p| matches!(p, Prim::Text { face: Face::Mono, text, .. } if text == "code line")
         ));
         assert!(l.prims.iter().any(|p| matches!(p, Prim::Rule { .. })));
-        let last = l
-            .prims
-            .iter()
-            .filter_map(|p| match p {
-                Prim::Text { y, h, .. } => Some(y + h),
-                _ => None,
-            })
-            .fold(0.0, f32::max);
-        assert!(l.height >= last - 0.5, "{} < {last}", l.height);
+        let (_, y, b) = rs.last().unwrap();
+        assert!(
+            l.height >= y + b.height() - 0.5,
+            "{} < {}",
+            l.height,
+            y + b.height()
+        );
     });
 }
 
 #[test]
 fn inline_code_gets_a_fill_and_a_word_wider_than_the_column_is_cut() {
     with_painter(300, 300, |p| {
-        let l = layout(p, &parse("use `cargo build` now"), 400.0);
-        assert!(l.prims.iter().any(|p| matches!(
+        let l = layout(p, inks(), &parse("use `cargo build` now"), 400.0);
+        let rs = riches(&l);
+        assert_eq!(rs.len(), 1);
+        // One line; the code is its own span, drawn on the code fill.
+        let (text, spans) = rich_text(
             p,
-            Prim::Bg {
-                fill: Fill::Inline,
-                ..
-            }
-        )));
-        assert!(l.prims.iter().any(
-            |p| matches!(p, Prim::Text { face: Face::Mono, text, .. } if text == "cargo build")
-        ));
+            &inline("use `cargo build` now"),
+            400.0,
+            BODY,
+            400.0,
+            inks(),
+        );
+        assert_eq!(text, "use cargo build now");
+        assert_eq!(spans.len(), 1);
+        assert_eq!(&text[spans[0].range.clone()], "cargo build");
+        assert!(spans[0].style.is_mono());
+        assert_eq!(spans[0].style.get_highlight(), Some(inks().code));
+        // A word wider than the column is cut into lines that stay inside it.
         let url = "https://github.com/Kaan88/markdown-editor-rs/releases/download/v1.2.1/very-long-name.exe";
         let w = 120.0;
-        let l = layout(p, &parse(url), w);
-        let lines = l
-            .prims
-            .iter()
-            .filter(|p| matches!(p, Prim::Text { .. }))
-            .count();
-        assert!(lines >= 3, "{lines}");
-        for pr in &l.prims {
-            if let Prim::Text {
-                x,
-                face,
-                size,
-                text,
-                ..
-            } = pr
-            {
-                assert!(x + p.measure(*face, *size, text) <= w + 3.0, "{text}");
-            }
+        let l = layout(p, inks(), &parse(url), w);
+        let rs = riches(&l);
+        assert_eq!(rs.len(), 1);
+        let b = &rs[0].2;
+        assert!(b.lines().len() >= 3, "{}", b.lines().len());
+        for line in b.lines() {
+            assert!(line.left + line.width <= w + 3.0, "{}", line.width);
         }
-        let joined: String = l
-            .prims
-            .iter()
-            .filter_map(|p| match p {
-                Prim::Text { text, .. } => Some(text.as_str()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(joined, url, "cutting a word loses nothing");
+        // Cutting a word loses nothing: only break opportunities were added.
+        let (text, _) = rich_text(p, &inline(url), 400.0, BODY, w, inks());
+        assert_eq!(text.replace(BREAK, ""), url);
+        // A word that fits gets none.
+        let (text, _) = rich_text(p, &inline("short words"), 400.0, BODY, w, inks());
+        assert!(!text.contains(BREAK));
+    });
+}
+
+#[test]
+fn bold_and_italic_are_spans_of_the_shaped_text() {
+    with_painter(300, 300, |p| {
+        let (text, spans) = rich_text(
+            p,
+            &inline("plain **strong** and *leaning* words"),
+            400.0,
+            BODY,
+            400.0,
+            inks(),
+        );
+        assert_eq!(text, "plain strong and leaning words");
+        let of = |w: &str| {
+            spans
+                .iter()
+                .find(|s| &text[s.range.clone()] == w)
+                .map(|s| s.style)
+        };
+        assert_eq!(of("strong").and_then(|s| s.get_weight()), Some(SEMIBOLD));
+        assert!(
+            of("leaning").is_some_and(|s| s.is_italic()),
+            "a real italic, not a colour"
+        );
+        assert!(!of("leaning").is_some_and(|s| s.get_weight().is_some()));
+        assert_eq!(spans.len(), 2, "plain text has no span");
+    });
+}
+
+#[test]
+fn a_theme_change_lays_the_notes_out_again_in_its_colours() {
+    with_painter(300, 300, |p| {
+        let a = laid(p, &LIGHT, "text with `code`", 300.0);
+        let b = laid(p, &DARK, "text with `code`", 300.0);
+        assert!(!Rc::ptr_eq(&a, &b));
+        assert_ne!(Inks::of(&LIGHT), Inks::of(&DARK));
     });
 }
 
 #[test]
 fn the_layout_is_kept_until_the_text_or_the_width_changes() {
     with_painter(300, 300, |p| {
-        let a = laid(p, "# a\ntext", 300.0);
-        let b = laid(p, "# a\ntext", 300.0);
+        let a = laid(p, &LIGHT, "# a\ntext", 300.0);
+        let b = laid(p, &LIGHT, "# a\ntext", 300.0);
         assert!(Rc::ptr_eq(&a, &b));
-        let c = laid(p, "# a\ntext", 301.0);
+        let c = laid(p, &LIGHT, "# a\ntext", 301.0);
         assert!(!Rc::ptr_eq(&a, &c));
-        let d = laid(p, "# a\ntext!", 301.0);
+        let d = laid(p, &LIGHT, "# a\ntext!", 301.0);
         assert!(!Rc::ptr_eq(&c, &d));
     });
 }
@@ -505,74 +533,118 @@ fn the_scrollbar_is_hit_only_when_the_text_scrolls_and_the_thumb_is_in_front() {
     );
 }
 
+/// The shared pointer on the page `lay`, the text at `cur`: a press at (x, y) at `now`, and
+/// the offset after it.
+fn bar_press_at(
+    bar: &mut mdshared_ui::scroll::BarPointer,
+    lay: &Layout,
+    x: f32,
+    y: f32,
+    cur: f32,
+    now: std::time::Instant,
+) -> (mdshared_ui::scroll::BarOutcome, f32) {
+    let mut vp = viewport(lay, cur);
+    let o = bar.press(&mut vp, bars(lay), x, y, now);
+    (o, offset_of(&vp, lay.notes_max_scroll))
+}
+
+fn bar_move_to(
+    bar: &mut mdshared_ui::scroll::BarPointer,
+    lay: &Layout,
+    x: f32,
+    y: f32,
+    cur: f32,
+) -> f32 {
+    let mut vp = viewport(lay, cur);
+    let _ = bar.pointer_move(&mut vp, bars(lay), x, y);
+    offset_of(&vp, lay.notes_max_scroll)
+}
+
 #[test]
 fn dragging_the_thumb_moves_the_text_in_proportion_and_clamps() {
     let (lay, _) = page("notes-long", 860, 600, 0.0, &LIGHT);
     let (track, thumb) = lay.notes_bar.unwrap();
     let max = lay.notes_max_scroll;
-    // Taken in its middle: the grab is where it was taken, below the thumb's top.
-    let grab = match bar_press(&lay, thumb.cx(), thumb.cy(), 0.0) {
-        Some(BarPress::Grab(g)) => g,
-        other => panic!("{other:?}"),
-    };
-    assert!((grab - thumb.h / 2.0).abs() < 0.01);
-    // Not moved: the text stays at the top.
-    assert_eq!(bar_drag(&lay, grab, thumb.cy()), Some(0.0));
+    let now = std::time::Instant::now();
+    let mut bar = bar_pointer();
+    // Taken in its middle: held, and the text does not jump.
+    let (o, at) = bar_press_at(&mut bar, &lay, thumb.cx(), thumb.cy(), 0.0, now);
+    assert!(o.over && !o.scrolled && at == 0.0);
+    assert!(bar.dragging().is_some());
     // Half the free track down: half the text.
     let span = track.h - thumb.h;
-    let half = bar_drag(&lay, grab, thumb.cy() + span / 2.0).unwrap();
+    let half = bar_move_to(&mut bar, &lay, thumb.cx(), thumb.cy() + span / 2.0, 0.0);
     assert!((half - max / 2.0).abs() < 0.5, "{half} vs {}", max / 2.0);
-    let quarter = bar_drag(&lay, grab, thumb.cy() + span / 4.0).unwrap();
+    let quarter = bar_move_to(&mut bar, &lay, thumb.cx(), thumb.cy() + span / 4.0, half);
     assert!((quarter - max / 4.0).abs() < 0.5);
-    // The whole way and far past it: the end; far above: the top.
-    assert!((bar_drag(&lay, grab, thumb.cy() + span).unwrap() - max).abs() < 0.5);
-    assert_eq!(bar_drag(&lay, grab, 1e9), Some(max));
-    assert_eq!(bar_drag(&lay, grab, -1e9), Some(0.0));
-    // Nothing from outside panics: NaN and infinities are no move at all.
-    assert_eq!(bar_drag(&lay, grab, f32::NAN), None);
-    assert_eq!(bar_drag(&lay, f32::INFINITY, 10.0), None);
+    // Far past either end: the end, the top.
+    assert_eq!(bar_move_to(&mut bar, &lay, thumb.cx(), 1e9, quarter), max);
+    assert_eq!(bar_move_to(&mut bar, &lay, thumb.cx(), -1e9, max), 0.0);
+    // Nothing from outside panics: NaN is no move at all.
+    assert_eq!(bar_move_to(&mut bar, &lay, f32::NAN, f32::NAN, 0.0), 0.0);
     // The drawn page at the dragged offset puts the thumb under the pointer.
+    let half = bar_move_to(&mut bar, &lay, thumb.cx(), thumb.cy() + span / 2.0, 0.0);
     let (lay2, _) = page("notes-long", 860, 600, half, &LIGHT);
     let (_, t2) = lay2.notes_bar.unwrap();
-    assert!((t2.y + grab - (thumb.cy() + span / 2.0)).abs() < 0.5);
-    // A page that does not scroll has no bar to drag.
+    assert!((t2.cy() - (thumb.cy() + span / 2.0)).abs() < 0.5);
+    // A lost press lets go, and the next move scrolls nothing.
+    assert!(bar.cancel());
+    assert_eq!(bar_move_to(&mut bar, &lay, thumb.cx(), 1e9, half), half);
+    // A page that does not scroll has no bar to take.
     let (short, _) = page("notes", 1280, 800, 0.0, &LIGHT);
-    assert_eq!(bar_drag(&short, grab, 300.0), None);
-    assert_eq!(bar_press(&short, 1270.0, 300.0, 0.0), None);
+    let (o, _) = bar_press_at(&mut bar, &short, 1270.0, 300.0, 0.0, now);
+    assert!(!o.over && bar.held().is_none());
 }
 
 #[test]
-fn a_click_on_the_track_pages_toward_it() {
+fn a_click_on_the_track_pages_toward_it_and_a_held_one_repeats() {
     let (lay, _) = page("notes-long", 860, 600, 0.0, &LIGHT);
     let (track, thumb) = lay.notes_bar.unwrap();
     let (max, view) = (lay.notes_max_scroll, lay.notes_view_h);
     let pg = scrolled(Nav::PageDown, 0.0, max, view);
     assert!(pg > 0.0 && pg < max);
-    // Below the thumb: a page down.
+    let now = std::time::Instant::now();
+    // Below the thumb: a page down, the same page the key moves.
     let below = track.bottom() - 2.0;
     assert!(below > thumb.bottom());
-    assert_eq!(
-        bar_press(&lay, track.cx(), below, 0.0),
-        Some(BarPress::Page(pg))
-    );
+    let mut bar = bar_pointer();
+    let (o, at) = bar_press_at(&mut bar, &lay, track.cx(), below, 0.0, now);
+    assert!(o.scrolled);
+    assert!((at - pg).abs() < 0.5, "{at} vs {pg}");
+    // Held: after the delay it pages again, then keeps on until the end.
+    let due = bar.deadline().expect("a held track repeats");
+    assert!(due > now);
+    let mut cur = at;
+    let mut t = due;
+    for _ in 0..1000 {
+        let Some(d) = bar.deadline() else { break };
+        t = t.max(d);
+        let mut vp = viewport(&lay, cur);
+        let _ = bar.tick(&mut vp, bars(&lay), t);
+        cur = offset_of(&vp, max);
+    }
+    assert!(cur > at, "the held track paged again");
+    assert!(bar.deadline().is_none(), "and stopped");
+    // Let go: nothing more.
+    bar.cancel();
+    assert!(bar.deadline().is_none());
     // Above the thumb (the text scrolled to its end): a page up.
     let (end, _) = page("notes-long", 860, 600, max, &LIGHT);
     let (track, thumb) = end.notes_bar.unwrap();
     let above = track.y + 2.0;
     assert!(above < thumb.y);
     let up = scrolled(Nav::PageUp, max, max, view);
-    assert!(up < max);
-    assert_eq!(
-        bar_press(&end, track.cx(), above, max),
-        Some(BarPress::Page(up))
-    );
+    let mut bar = bar_pointer();
+    let (_, at) = bar_press_at(&mut bar, &end, track.cx(), above, max, now);
+    assert!((at - up).abs() < 0.5, "{at} vs {up}");
     // Paging clamps: from near the end a page down is the end.
-    assert_eq!(
-        bar_press(&lay, track.cx(), below, max - 1.0),
-        Some(BarPress::Page(max))
-    );
+    let mut bar = bar_pointer();
+    let (_, at) = bar_press_at(&mut bar, &lay, track.cx(), below, max - 1.0, now);
+    assert_eq!(at, max);
     // Off the bar: nothing.
-    assert_eq!(bar_press(&lay, track.x - 30.0, below, 0.0), None);
+    let mut bar = bar_pointer();
+    let (o, at) = bar_press_at(&mut bar, &lay, track.x - 30.0, below, 0.0, now);
+    assert!(!o.over && at == 0.0);
 }
 
 #[test]
@@ -650,11 +722,11 @@ fn a_64_kib_file_lays_out_once_and_scrolls_cheaply() {
     let mut gfx = Gfx::new();
     let mut p = Painter::new(&mut bmp, &mut gfx, 1.0);
     let t = std::time::Instant::now();
-    let l = laid(&mut p, &src, 740.0);
+    let l = laid(&mut p, &LIGHT, &src, 740.0);
     let first = t.elapsed();
     let t = std::time::Instant::now();
     for _ in 0..50 {
-        let _ = laid(&mut p, &src, 740.0);
+        let _ = laid(&mut p, &LIGHT, &src, 740.0);
     }
     let kept = t.elapsed() / 50;
     let view = Rect::new(0.0, 0.0, 860.0, 480.0);

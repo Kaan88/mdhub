@@ -8,15 +8,19 @@
 //! every size is capped, and no path indexes or unwraps on what it reads. The release build aborts
 //! on a panic.
 //!
-//! Layout is done once per (text, width, scale) and kept (`laid`), so a scroll frame only walks
+//! Layout is done once per (text, width, scale, colours) and kept (`laid`), so a scroll frame only walks
 //! the laid primitives and draws the ones in view.
 use crate::ui::{self, blue, red};
 use crate::vm::{Hit, Layout, NotesState, NotesVm, Pointer};
 use mdshared_ui::gfx::{Face, Painter, Rect, Rgb, mix};
+use mdshared_ui::richtext::block::{
+    BlockColors, BlockStyle, BlockText, RichBlock, RichLayouts, RunStyle, Span as RichSpan,
+    draw_back, draw_text,
+};
 use mdshared_ui::scroll;
 use mdshared_ui::theme::Palette;
+use mdshared_ui::viewport::Viewport;
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
@@ -456,8 +460,6 @@ pub fn inline(s: &str) -> Vec<Span> {
 pub enum Tone {
     Text,
     Muted,
-    /// Italic: the text colour pulled towards the muted one (the shared fonts have no italic).
-    Soft,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -489,6 +491,30 @@ pub enum Prim {
     Rule {
         y: f32,
     },
+    /// A heading, a paragraph or an item's text: one block shaped by the shared rich text
+    /// (`richtext::block`), its top left at `(x, y)`. Bold, a real (or leaning) italic and inline
+    /// code are its spans; the code's fill is the span's highlight.
+    Rich {
+        x: f32,
+        y: f32,
+        block: Shaped,
+    },
+}
+
+/// A shaped block in the laid list: equal when it is the same block.
+#[derive(Clone)]
+pub struct Shaped(pub Rc<RichBlock>);
+
+impl PartialEq for Shaped {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl std::fmt::Debug for Shaped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Shaped({} x {})", self.0.width(), self.0.height())
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -516,264 +542,140 @@ fn heading_metrics(level: u8) -> (f32, f32, f32, f32) {
     }
 }
 
-/// Text widths already measured: a word is measured once per face and size.
-#[derive(Default)]
-struct Widths(HashMap<(u8, u32, String), f32>);
+/// The colours a laid list is shaped with: the text, and the inline code's fill. A theme change
+/// lays the text out again (`laid`'s key holds them).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Inks {
+    pub text: Rgb,
+    pub code: Rgb,
+}
 
-impl Widths {
-    fn of(&mut self, p: &mut Painter, face: Face, size: f32, text: &str) -> f32 {
-        let f = match face {
-            Face::Ui => 0,
-            Face::Semibold => 1,
-            Face::Mono => 2,
-        };
-        let key = (f, size.to_bits(), text.to_string());
-        if let Some(w) = self.0.get(&key) {
-            return *w;
+impl Inks {
+    pub fn of(pal: &Palette) -> Inks {
+        Inks {
+            text: pal.text,
+            code: code_fill(pal),
         }
-        let w = p.measure(face, size, text);
-        if self.0.len() > 50_000 {
-            self.0.clear();
-        }
-        self.0.insert(key, w);
-        w
     }
 }
 
-struct Piece {
-    text: String,
-    style: Style,
-    face: Face,
+/// The fill behind code, inline and in blocks.
+fn code_fill(pal: &Palette) -> Rgb {
+    mix(pal.page, pal.text, if pal.dark { 0.10 } else { 0.065 })
+}
+
+thread_local! {
+    /// The shaped blocks of the notes, kept between layouts (a resize shapes only what changed).
+    static SHAPED: RefCell<RichLayouts> = RefCell::new(RichLayouts::new());
+}
+
+/// The weight of bold text and of headings: the semibold face's.
+const SEMIBOLD: f32 = 600.0;
+/// A zero-width space: where a word wider than the column may break.
+const BREAK: char = '\u{200b}';
+
+/// The text and the rich spans of `spans`: bold, italic and code (mono, a little smaller, on
+/// the code fill). A word wider than `w` gets a break opportunity between its characters, so it
+/// is cut at the column's edge rather than running past it.
+fn rich_text(
+    p: &mut Painter,
+    spans: &[Span],
+    base_weight: f32,
     size: f32,
     w: f32,
-}
-
-struct Placed {
-    piece: Piece,
-    /// A space came before it on the line.
-    gap: bool,
-}
-
-fn tone_of(style: Style) -> Tone {
-    if !style.code && style.italic {
-        Tone::Soft
-    } else {
-        Tone::Text
+    inks: Inks,
+) -> (String, Vec<RichSpan>) {
+    let mut text = String::new();
+    let mut out = Vec::new();
+    for s in spans {
+        let face = if s.style.code {
+            Face::Mono
+        } else if s.style.bold || base_weight >= SEMIBOLD {
+            Face::Semibold
+        } else {
+            Face::Ui
+        };
+        let sz = if s.style.code { size * 0.93 } else { size };
+        let start = text.len();
+        for (i, word) in s.text.split(' ').enumerate() {
+            if i > 0 {
+                text.push(' ');
+            }
+            if word.chars().count() > 1 && p.measure(face, sz, word) > w {
+                for (k, c) in word.chars().enumerate() {
+                    if k > 0 {
+                        text.push(BREAK);
+                    }
+                    text.push(c);
+                }
+            } else {
+                text.push_str(word);
+            }
+        }
+        let mut run = RunStyle::default();
+        if s.style.code {
+            run = run.mono().size(sz).highlight(inks.code);
+        } else {
+            if s.style.bold {
+                run = run.weight(SEMIBOLD);
+            }
+            if s.style.italic {
+                run = run.italic();
+            }
+        }
+        if run != RunStyle::default() && text.len() > start {
+            out.push(RichSpan::new(start..text.len(), run));
+        }
     }
+    (text, out)
 }
 
-/// Face and size of a span's style in text of `base` face and `size`.
-fn look(style: Style, base: Face, size: f32) -> (Face, f32) {
-    if style.code {
-        (Face::Mono, size * 0.93)
-    } else {
-        (if style.bold { Face::Semibold } else { base }, size)
-    }
-}
-
-/// Flows `spans` into lines `w` wide starting at `(x0, *y)`; `*y` moves to the bottom.
+/// Shapes `spans` into one block `w` wide at `(x0, *y)`; `*y` moves to its bottom.
 #[allow(clippy::too_many_arguments)]
 fn flow(
     p: &mut Painter,
-    wd: &mut Widths,
     spans: &[Span],
     x0: f32,
     w: f32,
-    base: Face,
+    weight: f32,
     size: f32,
     lh: f32,
+    inks: Inks,
     y: &mut f32,
     out: &mut Vec<Prim>,
 ) {
-    let space = (wd.of(p, base, size, "n n") - wd.of(p, base, size, "nn")).max(2.0);
-    // Tokens: runs of non-space characters, each made of pieces of one style.
-    let mut tokens: Vec<(Vec<Piece>, bool)> = Vec::new();
-    let mut cur: Vec<Piece> = Vec::new();
-    let mut gap = false;
-    for s in spans {
-        let (face, sz) = look(s.style, base, size);
-        let mut seg = String::new();
-        let mut seg_ws = false;
-        let mut chunks: Vec<(bool, String)> = Vec::new();
-        for c in s.text.chars() {
-            let ws = c.is_whitespace();
-            if !seg.is_empty() && ws != seg_ws {
-                chunks.push((seg_ws, std::mem::take(&mut seg)));
-            }
-            seg_ws = ws;
-            seg.push(c);
-        }
-        if !seg.is_empty() {
-            chunks.push((seg_ws, seg));
-        }
-        for (ws, text) in chunks {
-            if ws {
-                if !cur.is_empty() {
-                    tokens.push((std::mem::take(&mut cur), gap));
-                }
-                gap = true;
-            } else {
-                let w = wd.of(p, face, sz, &text);
-                cur.push(Piece {
-                    text,
-                    style: s.style,
-                    face,
-                    size: sz,
-                    w,
-                });
-            }
-        }
+    let (text, rich) = rich_text(p, spans, weight, size, w, inks);
+    let style = BlockStyle::new(size, inks.text, inks.text)
+        .weight(weight)
+        .line_height(lh / size);
+    // The id names the text and its spans (the shared cache's promise); the style is checked by
+    // the cache itself.
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut h);
+    for r in &rich {
+        (r.range.start, r.range.end).hash(&mut h);
+        format!("{:?}", r.style).hash(&mut h);
     }
-    if !cur.is_empty() {
-        tokens.push((cur, gap));
-    }
-
-    let mut line: Vec<Placed> = Vec::new();
-    let mut x = 0.0f32;
-    let end_line = |p_line: &mut Vec<Placed>, y: &mut f32, out: &mut Vec<Prim>| {
-        emit_line(p_line, x0, *y, lh, space, out);
-        p_line.clear();
-        *y += lh;
-    };
-    for (pieces, gap) in tokens {
-        let tw: f32 = pieces.iter().map(|p| p.w).sum();
-        let mut sp = if x > 0.0 && gap { space } else { 0.0 };
-        if x > 0.0 && x + sp + tw > w {
-            end_line(&mut line, y, out);
-            x = 0.0;
-            sp = 0.0;
-        }
-        if tw <= w {
-            let mut at = x + sp;
-            let mut gap_here = sp > 0.0;
-            for pc in pieces {
-                let pw = pc.w;
-                line.push(Placed {
-                    piece: pc,
-                    gap: gap_here,
-                });
-                gap_here = false;
-                at += pw;
-            }
-            x = at;
-        } else {
-            // A word wider than the column (an address): cut by characters.
-            let mut gap_here = sp > 0.0;
-            x += sp;
-            for pc in pieces {
-                let mut part = String::new();
-                let mut pw = 0.0;
-                for ch in pc.text.chars() {
-                    let cw = wd.of(p, pc.face, pc.size, &ch.to_string());
-                    if x + pw + cw > w && (!part.is_empty() || x > 0.0) {
-                        if !part.is_empty() {
-                            line.push(Placed {
-                                piece: Piece {
-                                    text: std::mem::take(&mut part),
-                                    style: pc.style,
-                                    face: pc.face,
-                                    size: pc.size,
-                                    w: pw,
-                                },
-                                gap: gap_here,
-                            });
-                        }
-                        end_line(&mut line, y, out);
-                        x = 0.0;
-                        pw = 0.0;
-                        gap_here = false;
-                    }
-                    part.push(ch);
-                    pw += cw;
-                }
-                if !part.is_empty() {
-                    x += pw;
-                    line.push(Placed {
-                        piece: Piece {
-                            text: part,
-                            style: pc.style,
-                            face: pc.face,
-                            size: pc.size,
-                            w: pw,
-                        },
-                        gap: gap_here,
-                    });
-                }
-                gap_here = false;
-            }
-        }
-    }
-    if !line.is_empty() {
-        end_line(&mut line, y, out);
-    }
-}
-
-/// One finished line: neighbours of one style become one run, code spans get their fill.
-fn emit_line(line: &[Placed], x0: f32, y: f32, lh: f32, space: f32, out: &mut Vec<Prim>) {
-    struct Run {
-        x: f32,
-        w: f32,
-        text: String,
-        style: Style,
-        face: Face,
-        size: f32,
-    }
-    let mut runs: Vec<Run> = Vec::new();
-    let mut x = 0.0f32;
-    for pl in line {
-        // The gap before a piece is the width the flow gave it: a space.
-        let gap_w = if pl.gap { space } else { 0.0 };
-        let merge = runs.last().is_some_and(|r| {
-            r.style == pl.piece.style && r.face == pl.piece.face && r.size == pl.piece.size
-        });
-        if merge {
-            if let Some(r) = runs.last_mut() {
-                if pl.gap {
-                    r.text.push(' ');
-                }
-                r.text.push_str(&pl.piece.text);
-                r.w += gap_w + pl.piece.w;
-            }
-        } else {
-            runs.push(Run {
-                x: x + gap_w,
-                w: pl.piece.w,
-                text: pl.piece.text.clone(),
-                style: pl.piece.style,
-                face: pl.piece.face,
-                size: pl.piece.size,
-            });
-        }
-        x += gap_w + pl.piece.w;
-    }
-    for r in runs {
-        if r.style.code {
-            out.push(Prim::Bg {
-                rect: Rect::new(x0 + r.x - 3.0, y + 2.0, r.w + 6.0, lh - 4.0),
-                fill: Fill::Inline,
-            });
-        }
-        out.push(Prim::Text {
-            x: x0 + r.x,
-            y,
-            h: lh,
-            face: r.face,
-            size: r.size,
-            tone: tone_of(r.style),
-            text: r.text,
-            max: f32::INFINITY,
-        });
-    }
+    let id = h.finish();
+    let block = BlockText::new(&text, style).spans(&rich);
+    let scale = p.scale;
+    let shaped = SHAPED.with(|c| c.borrow_mut().layout(p.gfx, id, 0, w, scale, &block));
+    let height = shaped.height();
+    out.push(Prim::Rich {
+        x: x0,
+        y: *y,
+        block: Shaped(shaped),
+    });
+    *y += height;
 }
 
 /// Lays `blocks` out in a column `width` wide.
-pub fn layout(p: &mut Painter, blocks: &[Block], width: f32) -> Laid {
+pub fn layout(p: &mut Painter, inks: Inks, blocks: &[Block], width: f32) -> Laid {
     let width = if width.is_finite() {
         width.max(60.0)
     } else {
         60.0
     };
-    let mut wd = Widths::default();
     let mut out: Vec<Prim> = Vec::new();
     let mut y = 0.0f32;
     let mut prev_item = false;
@@ -790,31 +692,13 @@ pub fn layout(p: &mut Painter, blocks: &[Block], width: f32) -> Laid {
                     y += above;
                 }
                 flow(
-                    p,
-                    &mut wd,
-                    spans,
-                    0.0,
-                    width,
-                    Face::Semibold,
-                    size,
-                    lh,
-                    &mut y,
-                    &mut out,
+                    p, spans, 0.0, width, SEMIBOLD, size, lh, inks, &mut y, &mut out,
                 );
                 y += below;
             }
             Block::Para(spans) => {
                 flow(
-                    p,
-                    &mut wd,
-                    spans,
-                    0.0,
-                    width,
-                    Face::Ui,
-                    BODY,
-                    BODY_LH,
-                    &mut y,
-                    &mut out,
+                    p, spans, 0.0, width, 400.0, BODY, BODY_LH, inks, &mut y, &mut out,
                 );
                 y += PARA_GAP;
             }
@@ -837,13 +721,13 @@ pub fn layout(p: &mut Painter, blocks: &[Block], width: f32) -> Laid {
                 });
                 flow(
                     p,
-                    &mut wd,
                     spans,
                     tx,
                     (width - tx).max(40.0),
-                    Face::Ui,
+                    400.0,
                     BODY,
                     BODY_LH,
+                    inks,
                     &mut y,
                     &mut out,
                 );
@@ -890,17 +774,25 @@ pub fn layout(p: &mut Painter, blocks: &[Block], width: f32) -> Laid {
     }
 }
 
-type LaidKey = (u64, usize, u32, u32);
+type LaidKey = (u64, usize, u32, u32, Inks);
 
 thread_local! {
     static CACHE: RefCell<Option<(LaidKey, Rc<Laid>)>> = const { RefCell::new(None) };
 }
 
-/// The layout of `src` at `width`, made again only when the text, the width or the scale changes.
-pub fn laid(p: &mut Painter, src: &str, width: f32) -> Rc<Laid> {
+/// The layout of `src` at `width`, made again only when the text, the width, the scale or the
+/// theme's colours change.
+pub fn laid(p: &mut Painter, pal: &Palette, src: &str, width: f32) -> Rc<Laid> {
+    let inks = Inks::of(pal);
     let mut h = std::collections::hash_map::DefaultHasher::new();
     src.hash(&mut h);
-    let key = (h.finish(), src.len(), width.to_bits(), p.px().to_bits());
+    let key = (
+        h.finish(),
+        src.len(),
+        width.to_bits(),
+        p.px().to_bits(),
+        inks,
+    );
     if let Some(l) = CACHE.with(|c| {
         c.borrow()
             .as_ref()
@@ -909,7 +801,7 @@ pub fn laid(p: &mut Painter, src: &str, width: f32) -> Rc<Laid> {
     }) {
         return l;
     }
-    let l = Rc::new(layout(p, &parse(src), width));
+    let l = Rc::new(layout(p, inks, &parse(src), width));
     CACHE.with(|c| *c.borrow_mut() = Some((key, l.clone())));
     l
 }
@@ -918,7 +810,6 @@ fn tone_color(pal: &Palette, t: Tone) -> Rgb {
     match t {
         Tone::Text => pal.text,
         Tone::Muted => pal.muted,
-        Tone::Soft => mix(pal.text, pal.muted, 0.45),
     }
 }
 
@@ -956,11 +847,25 @@ fn draw_laid(p: &mut Painter, pal: &Palette, l: &Laid, x: f32, y: f32, view: Rec
                 if r.y > view.bottom() || r.bottom() < view.y {
                     continue;
                 }
-                let c = mix(pal.page, pal.text, if pal.dark { 0.10 } else { 0.065 });
+                let c = code_fill(pal);
                 match fill {
                     Fill::Inline => p.rbox(r, 4.0, c),
                     Fill::Block => p.rbox(r, 6.0, c),
                 }
+            }
+            Prim::Rich {
+                x: bx,
+                y: by,
+                block,
+            } => {
+                let top = y + by;
+                let b = &block.0;
+                if top > view.bottom() || top + b.height() < view.y {
+                    continue;
+                }
+                let colors = BlockColors::from_palette(pal);
+                draw_back(p, b, x + bx, top, &colors, &[]);
+                draw_text(p, b, x + bx, top);
             }
             Prim::Rule { y: ry } => {
                 let top = y + ry;
@@ -1106,7 +1011,7 @@ pub fn draw_page(
         NotesState::Loaded(t) => t.as_str(),
         _ => one.as_str(),
     };
-    let doc = laid(p, doc_src, colw);
+    let doc = laid(p, pal, doc_src, colw);
     let words = state_words(n);
     // The words are laid out here, under the text: a heading, then wrapped lines.
     let mut extra: Vec<(Face, f32, Rgb, String, f32)> = Vec::new();
@@ -1229,60 +1134,46 @@ pub fn scrolled(nav: Nav, cur: f32, max: f32, view: f32) -> f32 {
 
 // ---- the scrollbar under the pointer -----------------------------------------------------------
 
-/// What a press on the notes page's scrollbar does.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum BarPress {
-    /// The thumb was taken this far below its top: the drag keeps it there under the pointer.
-    Grab(f32),
-    /// The track was clicked off the thumb: the text is now at this offset, a page toward it.
-    Page(f32),
+/// The overlap a track page keeps in view, as the keys' Page Up and Page Down keep ([`scrolled`]).
+pub const PAGE_OVERLAP: f64 = 40.0;
+
+/// The pointer on the notes page's scrollbar: the shared one (`scroll::BarPointer`), paging by
+/// the view less [`PAGE_OVERLAP`] and repeating while the track is held.
+pub fn bar_pointer() -> scroll::BarPointer {
+    scroll::BarPointer::new().overlap(PAGE_OVERLAP)
 }
 
-/// A press at (`x`, `y`) on the page last drawn into `lay`, the text at `cur`: what it does to the
-/// scrollbar, or None when it is not on it (or the text cannot scroll).
-pub fn bar_press(lay: &Layout, x: f32, y: f32, cur: f32) -> Option<BarPress> {
-    let (_, thumb) = lay.notes_bar?;
-    if !y.is_finite() {
-        return None;
-    }
-    match lay.at(x, y) {
-        Hit::NotesThumb => Some(BarPress::Grab(y - thumb.y)),
-        Hit::NotesTrack => {
-            let nav = if y < thumb.y {
-                Nav::PageUp
-            } else if y >= thumb.bottom() {
-                Nav::PageDown
-            } else {
-                return None;
-            };
-            Some(BarPress::Page(scrolled(
-                nav,
-                cur,
-                lay.notes_max_scroll,
-                lay.notes_view_h,
-            )))
+/// The page's bars as the shared pointer takes them: the one vertical bar last drawn, or none.
+pub fn bars(lay: &Layout) -> scroll::Bars {
+    (lay.notes_bar, None)
+}
+
+/// The text as a viewport at offset `cur`, for the shared pointer: its view is the page's last
+/// drawn height and its content that plus how far it scrolls. Numbers that are not finite count
+/// as 0.
+pub fn viewport(lay: &Layout, cur: f32) -> Viewport {
+    let fin = |v: f32| {
+        if v.is_finite() {
+            v.max(0.0) as f64
+        } else {
+            0.0
         }
-        _ => None,
-    }
+    };
+    let view = fin(lay.notes_view_h);
+    let mut vp = Viewport::new((0.0, view + fin(lay.notes_max_scroll)), (0.0, view));
+    vp.offset.1 = fin(cur);
+    vp
 }
 
-/// The text's offset while the thumb, taken `grab` below its top, is under a pointer at `y`:
-/// proportional to where the thumb is on its track, clamped to `0..=max`. None when there is no bar
-/// (the page closed or stopped scrolling) or the numbers are not finite.
-pub fn bar_drag(lay: &Layout, grab: f32, y: f32) -> Option<f32> {
-    let (track, thumb) = lay.notes_bar?;
-    let to = y - grab;
-    let (max, view) = (lay.notes_max_scroll, lay.notes_view_h);
-    if !to.is_finite() || !max.is_finite() || !view.is_finite() {
-        return None;
-    }
-    let max = max.max(0.0);
-    let at = scroll::offset_for_thumb(track, thumb.h, to, max + view, view);
-    Some(if at.is_finite() {
+/// The offset a scrolled viewport holds, clamped to `0..=max` as the page keeps it.
+pub fn offset_of(vp: &Viewport, max: f32) -> f32 {
+    let at = vp.offset.1 as f32;
+    let max = if max.is_finite() { max.max(0.0) } else { 0.0 };
+    if at.is_finite() {
         at.clamp(0.0, max)
     } else {
         0.0
-    })
+    }
 }
 
 /// Is the resolved pointer target on the scrollbar (track or thumb)?

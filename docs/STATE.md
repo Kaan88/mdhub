@@ -4,7 +4,7 @@ Current checkout only; `git log` is the history.
 
 ## Release and scope
 
-- Latest Hub release: **v0.1.8**, `Kaan88/mdhub`. Its Windows installer, `hub.exe`,
+- Latest Hub release: **v0.1.8**; this checkout is **v0.1.9**, `Kaan88/mdhub`. Its Windows installer, `hub.exe`,
   `hub-update.txt` and `hub.txt` are published from the tag.
   The owner previously verified an installed copy and the v0.1.0 → v0.1.1 self-update.
 - Nine compiled-in apps: mdedit, mdview, Sprawl, Inbound, Purge, mdmail, Claude Switch, Sözlük
@@ -22,9 +22,15 @@ Current checkout only; `git log` is the history.
   The native tray has an update badge, a menu and one balloon per check with new updates.
   The initial check is scheduled two minutes after launch, not run on the launch path.
   The Run-key setting is off by default. Hub's self-update downloads first (`hub.exe.download`)
-  and swaps on Restart now or quit, through the shared `updater::install` (D-048); it does not
-  swap at the next start.
-- **Motion (D-036, D-045):** all four shared crates are pinned at `a86a6d1` (D-047). Hovers, statuses and
+  and swaps on Restart now or quit, through the shared `updater::Guarded` session begun at
+  launch (D-048, D-052): the installation's lock, one-step replace; a locked installation keeps
+  the download and says so. It does not swap at the next start.
+- **Toolkit pieces (D-052):** all four shared crates are pinned at `7804f59`. The filter box is
+  the shared `FramedField` with `FieldInput` (selection, clipboard, undo, edit menu); the row menu
+  opens on a right press, the Menu key and Shift+F10; icon-only buttons have tooltips; the notes
+  scrollbar is `BarPointer` (a held track repeats); notes text is `richtext::block`; progress bars
+  are `draw_progress_with`; "Update Hub" is a disabled row on a copy that was not installed.
+- **Motion (D-036, D-045):** Hovers, statuses and
   progress animate; list/grid and notes content crossfade; row menus, the settings card and
   the interval dropdown enter and exit. The loop wakes only for a pending deadline, reduced
   motion snaps, and shots use settled endpoints. Tested motion goes idle after settling.
@@ -68,6 +74,18 @@ Current checkout only; `git log` is the history.
 
 ## Windows verification
 
+- D-052 (pin `7804f59` and the toolkit pieces): fmt, workspace clippy with warnings denied, and
+  release tests passed: 229 Hub + 219 core + 2 sample, the existing ignores. One self-update test
+  checked the old two-rename put-back; with the one-step replace the exe is never moved aside, so
+  it now checks only that the old exe stays (renamed `a_swap_that_fails_leaves_the_old_exe_in_its_place`).
+  `tests/shots.sh` made 500 PNGs; reviewed filter-edit, tip-menu, settings-not-installed, notes and
+  updating in both themes. Seven interleaved `--trace` runs against v0.1.8: first frame median
+  58.1 ms (v0.1.8 57.2), max 91.1 (v0.1.8 113.8, a busy PC); private memory 10.9-11.0 MiB (was
+  10.6-10.7); CPU from open to exit 0 ms in six runs and one 15.6 ms tick in each build; test-hooks
+  exe 5,106,688 bytes (+591,872: the pin, the field, tooltips and rich text). The filter field's
+  pointer, clipboard and edit menu, the tooltips and the track repeat were not driven with real
+  Windows input; their wiring is tested through the shared pieces' models.
+
 - Claude Workers (D-050): 439 workspace tests passed, with four existing ignores. Both new tests
   caught their targeted reverts. The 452-shot suite passed, and the new demo was reviewed in both themes.
   Seven interleaved scratch launches moved the first-frame median from 80.3 to 80.0 ms and
@@ -93,38 +111,14 @@ Current checkout only; `git log` is the history.
   the fake programs folder. Notes retries from keyboard focus and reopens from cache.
   Caption/menu and small-menu/row motion both settled at 0 ms CPU over two seconds.
 
-Measured again for D-047 and D-048 (12 interleaved first-frame runs per build, 7 for memory and
-CPU): v0.1.8 and the `a86a6d1` build agree: first frame 50.2-58.6 ms and 51.8-60.5 ms (the
-7-run set had two `a86a6d1` runs at 95.6 and 99.9 ms on a busy PC; v0.1.8 had none), private
-memory 10.5-10.7 MiB, CPU after the window opens 0 ms (a 15.6 ms tick in some runs of both). The test-hooks exe is
-4,875,264 bytes (+360,448: +347,648 the pin, +12,800 the updater's install path). "Restart now"
-now reads, hashes twice, writes and syncs the exe on the engine's thread: 28.7 ms for a 4.8 MB
-file in a scratch run.
-
-Earlier, seven interleaved Windows `--behind --no-session --demo main --exit-after-ms 5000 --trace`
-runs per build, release with `test-hooks` and fresh scratch roots. Baseline is `v0.1.7`;
-after is v0.1.8 (shared at `7613c96`, the settings-card focus fix, mdmail).
-
-| Metric | v0.1.7 | v0.1.8 | Budget |
-|---|---:|---:|---:|
-| First frame, median / max | 75.1 / 388.3 ms | 59.3 / 171.4 ms | <100 ms |
-| Private memory at exit, range | 10.4 MiB | 10.6–10.8 MiB | <30 MiB |
-| CPU from window open to exit (5 s) | 0 ms | 0–15.6 ms | 0 ms idle |
-| Test-hooks exe | 4,442,112 bytes | 4,514,816 bytes | — |
-
-The PC was busy (other builds running): both builds had runs over 100 ms (v0.1.7 two, v0.1.8
-one), while their fastest runs were 50–55 ms, so the misses are load, not Hub. The CPU figure is
-one 15.6 ms timer tick in two v0.1.8 runs while the open settles, not a separate idle sample.
-The +0.3 MiB and +72 KiB come from the shared bump (DirectWrite glyphs by default). Tray-only
-memory, focused backdrop and live network were not measured.
-
 ## Not verified or still at risk
 
 - Hub's own update through `updater::install` has run only in a scratch (fake github, a copy of
   the exe), never on the owner's installed Hub; `record_version` was not run against a real
   entry (the owner's shows 0.1.0), only its guards (running installed exe, entry's
-  `InstallLocation`, `HUB_DATA`, not on quit: D-049) are tested. The shared install lock and
-  crash-safe swap (CS19, CS20) are not in `a86a6d1`; they reach Hub with a later pin bump.
+  `InstallLocation`, `HUB_DATA`, not on quit: D-049) are tested. The install lock (CS19) is
+  tested with a held lock file in a scratch folder only. The lock covers Hub's own exe, not
+  Hub's placing of another app's files.
 - No owner approval of the final UI in a real window. Real install/update/rollback, focused
   Mica/Acrylic, native tray/balloon usability and Explorer restarts were not exercised by
   this merge. Physical monitor changes and mixed DPI have not been tested on hardware.

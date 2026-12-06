@@ -89,6 +89,9 @@ pub struct Staged {
 pub enum Apply {
     /// An install is running (or the caller said so): nothing was touched, ask again later.
     Deferred,
+    /// Another updater holds the installation's lock (a second Hub, or the installer's): nothing
+    /// was touched, and the download is kept for the next try.
+    Busy,
     /// The new Hub is in place; the running process is still the old one. Call [`restart`].
     Swapped,
     /// Nothing changed (the old exe is in place); why.
@@ -228,9 +231,56 @@ fn files_of(exe: &Path) -> Files {
     }
 }
 
+/// The shared updater's guarded sessions, one per exe this process updates (in a run, the one
+/// Hub runs from; in tests, each scratch exe). A session holds the exe's identity from when it
+/// was made, and its install and clean up take the installation's lock, so a second Hub, or a
+/// Hub beside the installer, cannot stage over the same `hub.exe`.
+static SESSIONS: std::sync::Mutex<Vec<(PathBuf, updater::Guarded)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// The shared updater as Hub's guarded install calls it: the installed-apps entry is not named,
+/// because Hub records it itself and only where that is true ([`record_after_swap`]; never on a
+/// quit, D-049).
+fn guarded_app() -> App {
+    App {
+        uninstall_key: None,
+        ..app()
+    }
+}
+
+/// Begins the guarded session of `exe`, capturing its identity now: call it once at launch,
+/// before any check. A session already begun is kept. Fails when `exe` is not a file the shared
+/// updater can guard.
+pub fn begin(exe: &Path) -> Result<(), String> {
+    session(exe).map(|_| ())
+}
+
+/// The session of `exe`, begun now if it was not.
+fn session(exe: &Path) -> Result<updater::Guarded, String> {
+    let mut all = SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, s)) = all.iter().find(|(p, _)| p == exe) {
+        return Ok(s.clone());
+    }
+    let s = updater::Guarded::new(guarded_app(), files_of(exe)).map_err(|e| e.to_string())?;
+    all.push((exe.to_path_buf(), s.clone()));
+    Ok(s)
+}
+
+/// After this process swapped `exe` itself, its session follows the new file: the change is
+/// ours, not another updater's.
+fn renew(exe: &Path) {
+    let mut all = SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|(p, _)| p != exe);
+    if let Ok(s) = updater::Guarded::new(guarded_app(), files_of(exe)) {
+        all.push((exe.to_path_buf(), s));
+    }
+}
+
 /// Swaps the staged Hub in, but only when `busy` is false (no install of an app is running: an
-/// install must not lose its Hub halfway, and Hub swaps itself last). The swap is
-/// [`updater::install`], handed the downloaded file instead of a network: it checks the file
+/// install must not lose its Hub halfway, and Hub swaps itself last). The swap is the shared
+/// updater's guarded install ([`updater::Guarded::install`], under the installation's lock, after
+/// checking the exe is the one the session began with), handed the downloaded file instead of a
+/// network: it checks the file
 /// against its hash once more, stages it as `.new`, swaps it in all or none, and puts the old exe
 /// back on a failure. A failure leaves the old exe in place and discards the downloaded copy.
 /// After the swap the new version is recorded in the installed-apps entry
@@ -284,15 +334,23 @@ fn apply_with(staged: &Staged, busy: bool, after: &dyn Fn(&Staged)) -> Apply {
         Some(b) if url == staged.download.url && b.len() <= max => Ok(b),
         _ => Err("the staged update is not what was asked for".to_string()),
     };
-    let result = updater::install(&offer, &files_of(&staged.exe), &fetch);
+    let result = session(&staged.exe)
+        .map_err(updater::InstallError::Failed)
+        .and_then(|s| s.install(&offer, &fetch));
+    // Another updater holds the lock: nothing was touched, and the same download can be swapped
+    // in once it lets go.
+    if result == Err(updater::InstallError::Busy) {
+        return Apply::Busy;
+    }
     // Applied or not, the downloaded copy is spent: a failure would fail the same way again.
     let _ = swap::remove_any(&file);
     match result {
         Ok(()) => {
+            renew(&staged.exe);
             after(staged);
             Apply::Swapped
         }
-        Err(e) => Apply::Failed(e),
+        Err(e) => Apply::Failed(e.to_string()),
     }
 }
 
@@ -371,10 +429,15 @@ pub fn installed_exe() -> Option<PathBuf> {
 }
 
 /// Removes what an earlier update left beside `exe`: what the shared updater leaves (`.old`,
-/// `.new`, [`updater::clean_up`]) and a downloaded update that was never applied (it is fetched
-/// again). At start, before anything is staged: it would remove a pending download too.
+/// `.new`, under the installation's lock: [`updater::Guarded::clean_up`], which skips an
+/// installation another updater is working on) and a downloaded update that was never applied
+/// (it is fetched again). At start, before anything is staged: it would remove a pending download
+/// too. It begins `exe`'s guarded session ([`begin`]), so the identity is the one at launch.
 pub fn clean_up(exe: &Path) {
-    updater::clean_up(&files_of(exe));
+    match session(exe) {
+        Ok(s) => s.clean_up(),
+        Err(_) => updater::clean_up(&files_of(exe)),
+    }
     let _ = swap::remove_any(&downloaded(exe));
 }
 
@@ -882,13 +945,13 @@ mod tests {
     }
 
     #[test]
-    fn a_swap_that_fails_after_the_exe_was_moved_aside_puts_it_back() {
+    fn a_swap_that_fails_leaves_the_old_exe_in_its_place() {
         use std::os::windows::fs::OpenOptionsExt;
         let (fake, dir, exe, offer) = world("putback", b"new hub");
         let st = stage(&offer, &exe, &fake).unwrap();
-        // Hold `.new` open, sharing read and write but not delete. The shared install can still
-        // write the new Hub into it, and moves the old exe aside, but renaming `.new` into place
-        // fails on the sharing violation: the put-back after the first rename is what is tested.
+        // Hold `.new` open, sharing read and write but not delete, so the shared install cannot
+        // put the new Hub in place. Since the guarded install (one-step replace, CS20) the exe is
+        // never moved aside first, so there is no half-way state: the old exe stays.
         let new = swap::staged(&exe);
         std::fs::write(&new, b"").unwrap();
         let hold = std::fs::OpenOptions::new()
@@ -899,12 +962,42 @@ mod tests {
         let r = apply_when_idle(&st, false);
         drop(hold);
         assert!(matches!(r, Apply::Failed(_)), "{r:?}");
-        // The new Hub reached `.new` (the failure is the rename, after the exe was moved aside).
-        assert_eq!(read(&new), b"new hub");
-        assert_eq!(read(&exe), b"old hub", "the old exe is back in its place");
+        assert_eq!(read(&exe), b"old hub", "the old exe is in its place");
         assert!(!swap::retired(&exe).exists(), "and not left aside");
         assert!(!downloaded(&exe).exists(), "the spent download is gone");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn another_updater_holding_the_lock_leaves_the_exe_and_keeps_the_download() {
+        let (fake, dir, exe, offer) = world("locked", b"new hub");
+        begin(&exe).unwrap();
+        let st = stage(&offer, &exe, &fake).unwrap();
+        // Another updater (a second Hub, or the shared updater of the installer) holds the lock.
+        let mut lock = exe.clone().into_os_string();
+        lock.push(".lck");
+        let held = std::fs::File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&lock)
+            .unwrap();
+        held.try_lock().unwrap();
+        assert_eq!(apply_when_idle(&st, false), Apply::Busy);
+        assert_eq!(read(&exe), b"old hub", "nothing was touched");
+        assert!(downloaded(&exe).exists(), "the download waits for the lock");
+        drop(held);
+        assert_eq!(apply_when_idle(&st, false), Apply::Swapped);
+        assert_eq!(read(&exe), b"new hub");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_guarded_install_never_writes_the_installed_apps_entry_itself() {
+        // Hub records the entry itself, only where that is true and never on a quit (D-049).
+        assert_eq!(guarded_app().uninstall_key, None);
+        assert_eq!(app().uninstall_key, Some(UNINSTALL_KEY));
     }
 
     #[test]

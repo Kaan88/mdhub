@@ -24,6 +24,7 @@ pub const NAMES: &[&str] = &[
     "settings-general",
     "settings-updates",
     "settings-about",
+    "settings-not-installed",
     "settings-interval-menu",
     "row-menu",
     "small-install-menu",
@@ -45,6 +46,9 @@ pub const NAMES: &[&str] = &[
     "pressed-primary",
     "hover-open",
     "hover-menu",
+    "tip-settings",
+    "tip-menu",
+    "tip-check",
     "close-question",
     "close-question-yes",
     "close-question-no",
@@ -78,6 +82,11 @@ pub fn draw_overlays(
     vm: &Vm,
     lay: &Layout,
 ) {
+    if let Some(hit) = vm.demo_tip
+        && let Some(o) = crate::tips::over(lay, hit)
+    {
+        crate::tips::draw(p, pal, hit, o.anchor, area.w, area.h);
+    }
     if vm.demo_menu
         && let Some((anchor, _)) = lay.hits.iter().find(|(_, h)| *h == Hit::Menu(0))
         && let Some(app) = vm.apps.first()
@@ -103,8 +112,9 @@ pub fn draw_overlays(
             &mut crate::motion::still(),
         );
     }
-    if let Some((rows, page)) = &vm.settings {
+    if let Some((rows, page, disabled)) = &vm.settings {
         let mut card = settings::Card::new(rows.clone(), *page);
+        card.set_update_disabled(disabled.clone());
         if vm.demo_dropdown {
             card.layout(p, area);
             card.open_dropdown(settings::INTERVAL);
@@ -484,9 +494,15 @@ pub fn build(name: &str, view: View) -> Option<Vm> {
             v
         }
         // The sliders button's card over the main window; the About page with Hub's own update
-        // downloaded and its banner showing.
-        "settings-general" | "settings-updates" | "settings-about" | "settings-interval-menu" => {
+        // downloaded and its banner showing; the About page of a copy that was not installed, its
+        // "Update Hub" disabled.
+        "settings-general"
+        | "settings-updates"
+        | "settings-about"
+        | "settings-interval-menu"
+        | "settings-not-installed" => {
             let about = name == "settings-about";
+            let loose = name == "settings-not-installed";
             let mut v = build(if about { "banner" } else { "main" }, view)?;
             let m = settings::Model {
                 start: true,
@@ -501,13 +517,15 @@ pub fn build(name: &str, view: View) -> Option<Vm> {
                     "No update found at the last check".into()
                 },
                 hub_button: if about { "Restart now" } else { "Update Hub" },
+                hub_disabled: loose.then(|| crate::glue::NOT_INSTALLED.to_string()),
             };
             let page = match name {
                 "settings-updates" => 1,
-                "settings-about" => 2,
+                "settings-about" | "settings-not-installed" => 2,
                 _ => 0,
             };
-            v.settings = Some((settings::rows(&m), page));
+            let disabled = m.hub_disabled.clone();
+            v.settings = Some((settings::rows(&m), page, disabled));
             v.demo_dropdown = name == "settings-interval-menu";
             v
         }
@@ -598,7 +616,7 @@ pub fn build(name: &str, view: View) -> Option<Vm> {
         // its minimize button, "Check now", "Update all" (and that one held down), a row's Open
         // button and its "..." menu (the row under them lit as well).
         "hover-close" | "hover-min" | "hover-bar" | "hover-primary" | "pressed-primary"
-        | "hover-open" | "hover-menu" => {
+        | "hover-open" | "hover-menu" | "tip-settings" | "tip-menu" | "tip-check" => {
             let mut v = build("main", view)?;
             let hot = match name {
                 "hover-close" => Hit::Close,
@@ -606,8 +624,15 @@ pub fn build(name: &str, view: View) -> Option<Vm> {
                 "hover-bar" => Hit::CheckNow,
                 "hover-primary" | "pressed-primary" => Hit::UpdateAll,
                 "hover-open" => Hit::Action(1, Act::Open),
+                "tip-settings" => Hit::Settings,
+                "tip-check" => Hit::CheckNow,
                 _ => Hit::Menu(1),
             };
+            // The tip after the pointer rested: the sliders button's name, "..." and its
+            // shortcut, "Check now" and its shortcut.
+            if name.starts_with("tip-") {
+                v.demo_tip = Some(hot);
+            }
             if matches!(hot, Hit::Action(..) | Hit::Menu(_)) {
                 v.hover = Some(1);
             }

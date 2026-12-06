@@ -976,3 +976,25 @@ fn the_control_under_the_pointer_reaches_the_drawing_and_redraws_only_on_a_chang
     assert!(fx.eng.set_hot(Hit::None));
     assert_eq!(fx.vm().pointer, crate::vm::Pointer::default());
 }
+
+#[test]
+fn an_edit_in_the_filter_field_sets_the_filter_capped_and_without_control_characters() {
+    let mut fx = Fx::new("filter-field");
+    fx.cmd(Cmd::SelectRel(2));
+    // A paste: the filter is the field's text, and the selection starts at the top again.
+    assert!(fx.eng.set_filter("mdv"));
+    assert_eq!(fx.vm().filter, "mdv");
+    assert_eq!(fx.vm().sel, 0);
+    let names: Vec<&str> = fx.vm().apps.iter().map(|a| a.name).collect();
+    assert_eq!(names, ["mdview"]);
+    // The same text again is no change.
+    assert!(!fx.eng.set_filter("mdv"));
+    // A paste with a line break and more than the box holds: no control characters, and cut.
+    let long = format!("a\nb{}", "c".repeat(100));
+    assert!(fx.eng.set_filter(&long));
+    assert_eq!(fx.vm().filter.chars().count(), crate::glue::FILTER_MAX);
+    assert!(fx.vm().filter.starts_with("abc"));
+    // An undo back to empty shows every app.
+    assert!(fx.eng.set_filter(""));
+    assert_eq!(fx.vm().filter, "");
+}

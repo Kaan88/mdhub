@@ -53,6 +53,43 @@ pub struct Banner {
     pub warn: bool,
 }
 
+/// The filter box's text field (the shared framed field, `controls::field`), as the window keeps
+/// it. A wrapper only so the view model can be printed.
+#[derive(Clone)]
+pub struct FilterField(pub mdshared_ui::controls::field::FramedField);
+
+impl FilterField {
+    /// Hub's filter box: the search glyph, the placeholder, the underline edge and undo.
+    pub fn new() -> FilterField {
+        FilterField(
+            mdshared_ui::controls::field::FramedField::new()
+                .with_icon(mdshared_ui::glyph::SEARCH)
+                .with_placeholder("Filter apps")
+                .with_underline_edge()
+                .with_undo(),
+        )
+    }
+
+    /// A box holding `text`, its caret at the end (a picture's, or a test's).
+    pub fn holding(text: &str) -> FilterField {
+        let mut f = FilterField::new();
+        f.0.field_mut().set_text(text);
+        f
+    }
+}
+
+impl Default for FilterField {
+    fn default() -> FilterField {
+        FilterField::new()
+    }
+}
+
+impl std::fmt::Debug for FilterField {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("FilterField").field(&self.0.text()).finish()
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Vm {
     pub apps: Vec<AppVm>,
@@ -70,16 +107,22 @@ pub struct Vm {
     /// Filter text of the apps filter box.
     pub filter: String,
     pub filter_focus: bool,
+    /// The filter box's field as the window holds it (caret, selection, scroll). None in a
+    /// picture or a test: the view then draws a field holding `filter` with its caret at the end.
+    pub filter_field: Option<FilterField>,
     /// The caption draws Restore instead of Maximize. Offscreen defaults to false.
     pub maximized: bool,
     /// The notes control reached with Tab, if any.
     pub notes_focus: Hit,
     /// A picture of the settings card over the window (`--demo settings-...`): its rows and the
-    /// category shown. The real window keeps a form of its own, so this is None there.
-    pub settings: Option<(Vec<mdshared_ui::settings::Row>, usize)>,
+    /// category shown, and why "Update Hub" is disabled, if it is. The real window keeps a form of
+    /// its own, so this is None there.
+    pub settings: Option<(Vec<mdshared_ui::settings::Row>, usize, Option<String>)>,
     /// Settled overlay specimens; never supplied by a live engine.
     pub demo_menu: bool,
     pub demo_dropdown: bool,
+    /// The tip of this control, drawn as if the pointer had rested on it.
+    pub demo_tip: Option<Hit>,
     /// The release notes view: when it is Some, it takes the content area (the list and the pane
     /// are not drawn) until it is closed.
     pub notes: Option<NotesVm>,
@@ -312,6 +355,10 @@ pub struct Layout {
     pub notes_view_h: f32,
     /// The notes view's scrollbar as drawn, (track, thumb), when the text can scroll.
     pub notes_bar: Option<(Rect, Rect)>,
+    /// The filter box's frame as drawn, when it is open, and its field after the draw (which
+    /// scrolls the text to keep the caret in view).
+    pub filter_rect: Option<Rect>,
+    pub filter_field: Option<FilterField>,
     /// The chrome as it was drawn: the title row, the command bar (not in the notes view) and the
     /// status bar. What a window backdrop shows through (`frost.rs`); the list, the pane, the
     /// offer bar and the notes page are not in it.

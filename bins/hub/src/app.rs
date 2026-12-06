@@ -25,7 +25,9 @@ use mdshared_ui::cursor::{Cursor, CursorState};
 use mdshared_ui::gfx::{Gfx, Painter, Rect};
 use mdshared_ui::keys::{Mods, key_name};
 use mdshared_ui::settings::Outcome;
+use mdshared_ui::textfield::{FieldArea, FieldInput, FieldOutcome};
 use mdshared_ui::theme::{DARK, LIGHT, Palette};
+use mdshared_ui::tooltip::Tooltip;
 use mdshared_ui::window::edge_at;
 use std::num::NonZeroU32;
 use std::rc::Rc;
@@ -83,8 +85,14 @@ struct App {
     nmax: f32,
     nview: f32,
     nsig: Option<(&'static str, String, u8)>,
-    /// The notes scrollbar's thumb is being dragged, taken this far below its top.
-    ngrab: Option<f32>,
+    /// The pointer on the notes scrollbar: a thumb held, or a track held and repeating.
+    nbar: mdshared_ui::scroll::BarPointer,
+    /// The filter box's field (text, caret, selection, undo) and its pointer, keys and edit menu.
+    /// The engine keeps the filter itself; an edit here is handed to it ([`Self::filter_outcome`]).
+    filter_field: crate::vm::FilterField,
+    filter_in: FieldInput,
+    /// The tooltip of the button under the pointer that has one (`tips.rs`).
+    tooltip: Tooltip<Hit>,
     notes_focus: Hit,
     /// The last position inside this window; leaving invalidates it across redraws.
     mouse: Option<(f32, f32)>,
@@ -220,6 +228,39 @@ impl App {
         self.check_restart();
     }
 
+    /// The filter box's field as last drawn, for its input; None while the box is closed.
+    fn filter_area(&self) -> Option<FieldArea> {
+        let r = self.layout.filter_rect?;
+        Some(self.filter_field.0.input_area(r, self.scale))
+    }
+
+    /// What the filter field did: a press on it gives it the keyboard, an edit becomes the
+    /// engine's filter (and shows the selection, as typing did), anything else draws again.
+    fn filter_outcome(&mut self, o: FieldOutcome) {
+        if o == FieldOutcome::Focus {
+            self.apply(Cmd::FocusFilter);
+        }
+        if o == FieldOutcome::Edited {
+            let text = self.filter_field.0.text().to_string();
+            if self.engine.set_filter(&text) {
+                self.invalidate_press();
+                let vm = self.engine.vm(check::now());
+                self.scroll = reveal_selection(&vm, self.logical(), self.scroll);
+            }
+            self.sync_filter_field();
+        }
+        self.dirty |= o.redraw();
+    }
+
+    /// The field shows the engine's filter: a clear, Escape or the length cap there reaches it.
+    fn sync_filter_field(&mut self) {
+        if self.filter_field.0.text() != self.engine.filter() {
+            let text = self.engine.filter().to_string();
+            self.filter_field.0.field_mut().set_text(&text);
+            self.dirty = true;
+        }
+    }
+
     fn raise(&self) {
         if let Some(w) = &self.window {
             w.set_minimized(false);
@@ -282,8 +323,10 @@ impl App {
             self.motion.painted = None;
         }
         let pal = self.pal();
+        self.sync_filter_field();
         let mut vm = self.engine.vm(check::now());
         vm.maximized = window.is_maximized();
+        vm.filter_field = Some(self.filter_field.clone());
         if let Some(armed) = &self.armed {
             vm.pointer.held = armed.live_hit(&vm).unwrap_or(Hit::None);
         }
@@ -342,6 +385,24 @@ impl App {
         self.nview = layout.notes_view_h;
         self.nscroll = self.nscroll.clamp(0.0, self.nmax);
         demo::draw_overlays(&mut p, &pal, area, &vm, &layout);
+        // The field after its draw keeps the scroll that shows its caret.
+        if let Some(f) = layout.filter_field.take()
+            && f.0.text() == self.filter_field.0.text()
+        {
+            self.filter_field = f;
+        }
+        if layout.filter_rect.is_none() {
+            self.filter_in.cancel();
+        }
+        self.filter_in.draw_menu(&mut p, &pal, area);
+        // A tip over the window, not over a menu or the card (they hide it).
+        if !self.popup.is_open()
+            && !self.settings.is_open()
+            && !self.filter_in.menu_open()
+            && let Some(o) = self.tooltip.shown()
+        {
+            crate::tips::draw(&mut p, &pal, o.key, o.anchor, lw, lh);
+        }
         let anim = &mut motion.anim;
         let menu = self.popup.draw(anim, "row-menu", |m, t, anim| {
             m.draw(&mut p, &pal, area, t, anim)
@@ -413,17 +474,27 @@ impl App {
 
     fn cursor_moved(&mut self, x: f32, y: f32) {
         self.mouse = Some((x, y));
-        if let Some(grab) = self.ngrab {
-            // The thumb follows the pointer; the page closed under the drag ends it.
-            match crate::changelog::bar_drag(&self.layout, grab, y) {
-                Some(next) => {
-                    if next != self.nscroll {
-                        self.nscroll = next;
-                        self.dirty = true;
-                    }
-                }
-                None => self.end_bar_drag(),
-            }
+        if let Some(area) = self.filter_area()
+            && (self.filter_in.is_dragging() || self.filter_in.menu_open())
+        {
+            let gfx = self.gfx.get_or_insert_with(Gfx::new);
+            let o = self.filter_in.pointer_move(
+                self.filter_field.0.field_mut(),
+                gfx,
+                area,
+                (x, y),
+                Instant::now(),
+            );
+            self.filter_outcome(o);
+            self.sync_pointer();
+            return;
+        }
+        if self.nbar.held().is_some() {
+            // The thumb follows the pointer, a held track follows where it pages towards.
+            let bars = crate::changelog::bars(&self.layout);
+            let mut vp = crate::changelog::viewport(&self.layout, self.nscroll);
+            let o = self.nbar.pointer_move(&mut vp, bars, x, y);
+            self.bar_outcome(o, &vp);
         } else if let Some(form) = self.settings.input() {
             self.dirty |= form.pointer_move(x, y);
         } else if let Some(pop) = self.popup.input() {
@@ -445,7 +516,7 @@ impl App {
             size,
             maximized,
             self.settings.is_open() || self.popup.is_open(),
-            self.ngrab.is_some(),
+            self.nbar.dragging().is_some(),
         )
     }
 
@@ -462,6 +533,15 @@ impl App {
             _ => None,
         };
         self.dirty |= self.engine.set_hover(row) | self.engine.set_hot(hot);
+        let over = match (target, self.mouse) {
+            (PointerTarget::Control(hit), Some(_)) => crate::tips::over(&self.layout, hit),
+            _ => None,
+        };
+        let now = Instant::now();
+        self.dirty |= match self.mouse {
+            Some(at) => self.tooltip.hover_at(now, over, at),
+            None => self.tooltip.hover(now, None),
+        };
         self.dirty |= self
             .vm
             .notes
@@ -486,7 +566,12 @@ impl App {
 
     fn mouse_press(&mut self) {
         self.cancel_press();
+        self.tooltip.press(Some(self.pointer_target().hit()));
+        self.dirty = true;
         let Some((x, y)) = self.mouse else { return };
+        if self.filter_press(x, y) {
+            return;
+        }
         let Some(window) = self.window.clone() else {
             return;
         };
@@ -528,11 +613,10 @@ impl App {
                 }
             }
             Hit::NotesTrack | Hit::NotesThumb => {
-                match crate::changelog::bar_press(&self.layout, x, y, self.nscroll) {
-                    Some(crate::changelog::BarPress::Grab(g)) => self.ngrab = Some(g),
-                    Some(crate::changelog::BarPress::Page(next)) => self.nscroll = next,
-                    None => {}
-                }
+                let bars = crate::changelog::bars(&self.layout);
+                let mut vp = crate::changelog::viewport(&self.layout, self.nscroll);
+                let o = self.nbar.press(&mut vp, bars, x, y, Instant::now());
+                self.bar_outcome(o, &vp);
                 self.dirty = true;
             }
             hit => {
@@ -546,6 +630,20 @@ impl App {
     }
 
     fn mouse_release(&mut self) {
+        if let (Some(area), Some(at)) = (self.filter_area(), self.mouse)
+            && self.filter_in.is_dragging()
+        {
+            let gfx = self.gfx.get_or_insert_with(Gfx::new);
+            let o = self.filter_in.release(
+                self.filter_field.0.field_mut(),
+                gfx,
+                area,
+                at,
+                Instant::now(),
+            );
+            self.filter_outcome(o);
+            return;
+        }
         self.end_bar_drag();
         let settings_pressed = std::mem::take(&mut self.settings_pressed);
         let menu_press = self.menu_press.take();
@@ -608,8 +706,9 @@ impl App {
         self.end_bar_drag();
         self.cancel_press();
         self.popup.hide();
-        self.settings
-            .show(settings::Card::new(self.engine.settings_rows(), page));
+        let mut card = settings::Card::new(self.engine.settings_rows(), page);
+        card.set_update_disabled(self.engine.settings_disabled());
+        self.settings.show(card);
         self.dirty = true;
     }
 
@@ -620,6 +719,9 @@ impl App {
             let rows = self.engine.settings_rows();
             if f.rows() != rows.as_slice() {
                 f.set_rows(rows);
+                self.dirty = true;
+            }
+            if f.set_update_disabled(self.engine.settings_disabled()) {
                 self.dirty = true;
             }
         }
@@ -647,10 +749,34 @@ impl App {
         self.settings_outcome(outcome);
     }
 
-    /// The button was released or the window lost focus: the thumb drag ends.
+    /// The button was released or the window lost focus: the thumb or the held track lets go
+    /// (and a track's repeat stops).
     fn end_bar_drag(&mut self) {
-        if self.ngrab.take().is_some() {
+        if self.nbar.held().is_some() {
+            self.nbar.cancel();
             self.dirty = true;
+        }
+    }
+
+    /// What the notes scrollbar did: the text's new offset, and a frame when anything changed.
+    fn bar_outcome(
+        &mut self,
+        o: mdshared_ui::scroll::BarOutcome,
+        vp: &mdshared_ui::viewport::Viewport,
+    ) {
+        if o.scrolled {
+            self.nscroll = crate::changelog::offset_of(vp, self.nmax);
+        }
+        self.dirty |= o.changed || o.scrolled;
+    }
+
+    /// The held track's repeat, when it is due: one more page.
+    fn bar_tick(&mut self, now: Instant) {
+        if self.nbar.deadline().is_some_and(|t| now >= t) {
+            let bars = crate::changelog::bars(&self.layout);
+            let mut vp = crate::changelog::viewport(&self.layout, self.nscroll);
+            let o = self.nbar.tick(&mut vp, bars, now);
+            self.bar_outcome(o, &vp);
         }
     }
 
@@ -747,6 +873,69 @@ impl App {
         }
     }
 
+    /// A left press, given first to the filter field: its open edit menu takes any press, and a
+    /// press in the box (not on its clear button, which is a button of Hub's) places the caret,
+    /// starts a selection and gives the box the keyboard. True when the field took it.
+    fn filter_press(&mut self, x: f32, y: f32) -> bool {
+        let Some(area) = self.filter_area() else {
+            return false;
+        };
+        let hit = self.pointer_target().hit();
+        if !self.filter_in.menu_open() && hit != Hit::Filter {
+            self.dirty |= self.filter_in.other_press((x, y)).redraw();
+            return false;
+        }
+        let mods = Mods::from_winit(self.mods);
+        let gfx = self.gfx.get_or_insert_with(Gfx::new);
+        let o = self.filter_in.press(
+            self.filter_field.0.field_mut(),
+            gfx,
+            area,
+            (x, y),
+            mods,
+            Instant::now(),
+        );
+        self.filter_outcome(o);
+        o.taken()
+    }
+
+    /// A right press on the filter box opens its edit menu (Undo, Redo, Cut, Copy, Paste,
+    /// Select all). True when the field took it.
+    fn filter_context(&mut self) -> bool {
+        let (Some(area), Some(at)) = (self.filter_area(), self.mouse) else {
+            return false;
+        };
+        if !self.filter_in.menu_open() && self.pointer_target().hit() != Hit::Filter {
+            return false;
+        }
+        let gfx = self.gfx.get_or_insert_with(Gfx::new);
+        let o = self.filter_in.secondary_press(
+            self.filter_field.0.field_mut(),
+            gfx,
+            area,
+            at,
+            Instant::now(),
+        );
+        self.filter_outcome(o);
+        o.taken()
+    }
+
+    /// A right press: on a row or tile, it is selected and its menu opens at its "..." button.
+    /// Anywhere else, and over the card or an open menu, it does nothing.
+    fn context_press(&mut self) {
+        if self.settings.is_open() || self.popup.is_open() || self.filter_context() {
+            return;
+        }
+        let PointerTarget::Control(hit) = self.pointer_target() else {
+            return;
+        };
+        if let Some(i) = context_row(hit) {
+            self.cancel_press();
+            self.apply(Cmd::Select(i));
+            self.open_popup(i);
+        }
+    }
+
     fn open_popup(&mut self, i: usize) {
         let Some(app) = self.vm.apps.get(i) else {
             return;
@@ -770,6 +959,10 @@ impl App {
         if ev.state != ElementState::Pressed {
             return;
         }
+        if self.tooltip.shown().is_some() {
+            self.dirty = true;
+        }
+        self.tooltip.hide();
         if self.settings.is_open() {
             self.settings_key(&ev);
             return;
@@ -784,6 +977,27 @@ impl App {
         }
         let ctrl = self.mods.control_key();
         let shift = self.mods.shift_key();
+        if (self.engine.filter_focus() || self.filter_in.menu_open())
+            && let (Some(area), Some(k)) = (self.filter_area(), key_name(&ev.logical_key))
+        {
+            let gfx = self.gfx.get_or_insert_with(Gfx::new);
+            let o = self.filter_in.key(
+                self.filter_field.0.field_mut(),
+                gfx,
+                area,
+                &k,
+                Mods::from_winit(self.mods),
+                ev.text.as_deref(),
+            );
+            if o.taken() {
+                self.filter_outcome(o);
+                return;
+            }
+        }
+        if let Some(i) = menu_key_row(&ev.logical_key, Mods::from_winit(self.mods), &self.vm) {
+            self.open_popup(i);
+            return;
+        }
         if let Some(retry) = self.engine.notes_input() {
             if let Some(key) = map_key(&ev) {
                 self.notes_key(key, shift, ev.repeat, retry);
@@ -791,19 +1005,6 @@ impl App {
             return;
         }
         let focus = self.engine.filter_focus();
-        if focus
-            && !ctrl
-            && let Some(t) = &ev.text
-        {
-            let mut typed = false;
-            for c in t.chars().filter(|c| !c.is_control()) {
-                typed = true;
-                self.apply(Cmd::FilterChar(c));
-            }
-            if typed {
-                return;
-            }
-        }
         let cols = match self.vm.view {
             View::List => 1,
             v => crate::grid::geometry(v, self.logical().0).0,
@@ -852,6 +1053,23 @@ fn closes_popup(ev: &WindowEvent) -> bool {
             | WindowEvent::ScaleFactorChanged { .. }
             | WindowEvent::MouseWheel { .. }
     )
+}
+
+/// The row a right press on `hit` opens the menu of: a row's or tile's body, button or "...".
+fn context_row(hit: Hit) -> Option<usize> {
+    match hit {
+        Hit::Row(i) | Hit::Action(i, _) | Hit::Menu(i) => Some(i),
+        _ => None,
+    }
+}
+
+/// The row whose menu the Menu key or Shift+F10 opens: the selected one, in the list (not the
+/// release notes view, which has no row menu).
+fn menu_key_row(key: &WKey, mods: Mods, vm: &Vm) -> Option<usize> {
+    (mdshared_ui::keys::opens_context_menu(key, mods)
+        && vm.notes.is_none()
+        && vm.sel < vm.apps.len())
+    .then_some(vm.sel)
 }
 
 fn reveals_selection(cmd: &Cmd, query_changed: bool) -> bool {
@@ -1025,6 +1243,8 @@ impl ApplicationHandler<Event> for App {
                     self.refresh_motion_policy();
                 }
                 if !focused {
+                    self.tooltip.hide();
+                    self.dirty |= self.filter_in.cancel();
                     self.end_bar_drag();
                     self.end_settings_press();
                     self.cancel_press();
@@ -1065,7 +1285,13 @@ impl ApplicationHandler<Event> for App {
                 button: MouseButton::Left,
                 ..
             } => self.mouse_release(),
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Right,
+                ..
+            } => self.context_press(),
             WindowEvent::MouseWheel { delta, .. } => {
+                self.tooltip.hide();
                 let dy = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y * ROW_H,
                     MouseScrollDelta::PixelDelta(p) => p.y as f32 / self.scale,
@@ -1148,12 +1374,35 @@ impl ApplicationHandler<Event> for App {
         if motion::take_due(&mut self.motion.due, Instant::now()) {
             self.dirty = true;
         }
+        self.bar_tick(Instant::now());
+        if self.tooltip.tick(Instant::now()) {
+            self.dirty = true;
+        }
+        if self
+            .filter_in
+            .deadline()
+            .is_some_and(|t| Instant::now() >= t)
+            && let Some(area) = self.filter_area()
+        {
+            let gfx = self.gfx.get_or_insert_with(Gfx::new);
+            let o = self
+                .filter_in
+                .tick(self.filter_field.0.field_mut(), gfx, area, Instant::now());
+            self.filter_outcome(o);
+        }
         if self.dirty
             && let Some(w) = &self.window
         {
             w.request_redraw();
         }
-        let mut until = self.exit_at.into_iter().chain(self.motion.due).min();
+        let mut until = self
+            .exit_at
+            .into_iter()
+            .chain(self.motion.due)
+            .chain(self.nbar.deadline())
+            .chain(self.filter_in.deadline())
+            .chain(self.tooltip.deadline())
+            .min();
         if let Some(t) = self.closing {
             until = Some(until.map_or(t, |u| u.min(t)));
         }
@@ -1334,7 +1583,7 @@ impl App {
         self.nmax = 0.0;
         self.nview = 0.0;
         self.nsig = None;
-        self.ngrab = None;
+        self.nbar.cancel();
         self.notes_focus = Hit::None;
         self.mouse = None;
         self.cursor.forget();
@@ -1575,7 +1824,10 @@ pub fn run(mut args: Args, started: Instant) -> i32 {
         nscroll: 0.0,
         nmax: 0.0,
         nview: 0.0,
-        ngrab: None,
+        nbar: crate::changelog::bar_pointer(),
+        filter_field: crate::vm::FilterField::new(),
+        filter_in: FieldInput::new().undo_rows(true),
+        tooltip: Tooltip::new(),
         notes_focus: Hit::None,
         nsig: None,
         mouse: None,
@@ -1667,6 +1919,46 @@ mod tests {
     use super::*;
     use winit::dpi::PhysicalSize;
     use winit::window::{CursorIcon, Theme};
+
+    #[test]
+    fn a_right_press_on_a_row_or_its_buttons_opens_that_rows_menu() {
+        assert_eq!(context_row(Hit::Row(2)), Some(2));
+        assert_eq!(
+            context_row(Hit::Action(1, crate::vm::Act::Install)),
+            Some(1)
+        );
+        assert_eq!(context_row(Hit::Menu(3)), Some(3));
+        for h in [
+            Hit::None,
+            Hit::Drag,
+            Hit::Settings,
+            Hit::Filter,
+            Hit::CheckNow,
+        ] {
+            assert_eq!(context_row(h), None, "{h:?}");
+        }
+    }
+
+    #[test]
+    fn the_menu_key_and_shift_f10_open_the_selected_rows_menu() {
+        let mut vm = demo::build("main", View::List).unwrap();
+        vm.sel = 1;
+        let menu = WKey::Named(NamedKey::ContextMenu);
+        let f10 = WKey::Named(NamedKey::F10);
+        let shift = Mods {
+            shift: true,
+            ..Mods::default()
+        };
+        assert_eq!(menu_key_row(&menu, Mods::default(), &vm), Some(1));
+        assert_eq!(menu_key_row(&f10, shift, &vm), Some(1));
+        assert_eq!(menu_key_row(&f10, Mods::default(), &vm), None, "F10 alone");
+        assert_eq!(
+            menu_key_row(&WKey::Named(NamedKey::Enter), Mods::default(), &vm),
+            None
+        );
+        vm.apps.clear();
+        assert_eq!(menu_key_row(&menu, Mods::default(), &vm), None, "no rows");
+    }
 
     /// `hub --quit` reaches the running Hub's listener as a request whose sender is `QUIT_FROM`,
     /// and a plain second launch (no request) does not look like one.

@@ -506,39 +506,28 @@ fn command_bar(
     let f = Rect::new(filter_right - fw, y, fw, 32.0);
     let limit = f.x - 12.0;
     if expanded {
-        p.frame(f, 6.0, pal.field, pal.line);
-        if vm.filter_focus {
-            p.fill(
-                Rect::new(f.x + 4.0, f.bottom() - 2.0, f.w - 8.0, 2.0),
-                pal.accent,
-            );
-        }
-        p.icon(glyph::SEARCH, 13.0, f.x + 17.0, cy, pal.muted);
-        let inner = fw - 44.0 - if filtered { 24.0 } else { 0.0 };
-        let mut caret_x = f.x + 34.0;
-        if vm.filter.is_empty() {
-            p.text(
-                Face::Ui,
-                13.0,
-                f.x + 34.0,
-                cy,
-                "Filter apps",
-                pal.faint,
-                inner,
-            );
-        } else {
-            let t = ui::cap(&vm.filter, 200);
-            caret_x += p.text(Face::Ui, 13.0, f.x + 34.0, cy, &t, pal.text, inner);
-        }
-        if vm.filter_focus {
-            let px = p.px();
-            p.fill(
-                Rect::new(caret_x.min(f.x + 34.0 + inner), cy - 8.0, px, 16.0),
-                pal.text,
-            );
-        }
-        let input = Rect::new(f.x, f.y, f.w - if filtered { 30.0 } else { 0.0 }, f.h);
+        // The shared framed field: its frame, icon, placeholder, text, selection, caret (always
+        // on: Hub draws nothing at rest, so no blink) and clear button.
+        let mut field = vm
+            .filter_field
+            .clone()
+            .unwrap_or_else(|| crate::vm::FilterField::holding(&vm.filter));
+        let look = mdshared_ui::controls::field::Look {
+            focused: vm.filter_focus,
+            hovered_clear: vm.pointer.hot == Hit::FilterClear,
+            pressed_clear: vm.pointer.held == Hit::FilterClear,
+            ..Default::default()
+        };
+        mdshared_ui::controls::field::draw(p, pal, f, &mut field.0, look, true);
+        // The box takes a press up to its clear button, which is a button of Hub's.
+        let clear = field.0.clear_rect(f);
+        let input = clear.map_or(f, |c| Rect::new(f.x, f.y, (c.x - f.x).max(0.0), f.h));
         lay.hits.push((input, Hit::Filter));
+        if let Some(c) = clear {
+            lay.hits.push((c, Hit::FilterClear));
+        }
+        lay.filter_rect = Some(f);
+        lay.filter_field = Some(field);
     } else {
         let b = Rect::new(f.x, y, 32.0, 32.0);
         if filtered {
@@ -560,7 +549,7 @@ fn command_bar(
         );
         lay.hits.push((b, Hit::FilterOpen));
     }
-    if filtered {
+    if filtered && !expanded {
         let b = Rect::new(f.right() - 30.0, y + 2.0, 28.0, 28.0);
         ui::quiet_fill(
             p,

@@ -24,6 +24,16 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+/// Hub's own update could not be swapped in because another updater holds its lock; the update
+/// stays ready for Restart now.
+pub const BUSY: &str = "Another copy of Hub is installing an update. Try again later.";
+
+/// The most characters the filter box holds.
+pub const FILTER_MAX: usize = 40;
+
+/// Why "Update Hub" is disabled on a copy that was not installed.
+pub const NOT_INSTALLED: &str = "This copy was not installed, so it cannot update itself.";
+
 /// What the worker threads and the shell tell the engine.
 #[derive(Clone, Debug)]
 pub enum Event {
@@ -1096,6 +1106,24 @@ impl Engine {
         &self.filter
     }
 
+    /// The filter box's text after an edit in its field (typing, paste, cut, undo): kept to
+    /// [`FILTER_MAX`] characters with no control characters, and the selection back at the top
+    /// when it changed. True when it changed.
+    pub fn set_filter(&mut self, text: &str) -> bool {
+        let t: String = text
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(FILTER_MAX)
+            .collect();
+        if t == self.filter {
+            return false;
+        }
+        self.filter = t;
+        self.sel = 0;
+        self.sel_touched = false;
+        true
+    }
+
     pub fn notes_input(&self) -> Option<bool> {
         self.notes
             .as_ref()
@@ -1212,6 +1240,7 @@ impl Engine {
             settings: self.fixed.as_ref().and_then(|v| v.settings.clone()),
             demo_menu: self.fixed.as_ref().is_some_and(|v| v.demo_menu),
             demo_dropdown: self.fixed.as_ref().is_some_and(|v| v.demo_dropdown),
+            demo_tip: self.fixed.as_ref().and_then(|v| v.demo_tip),
             maximized: self.fixed.as_ref().is_some_and(|v| v.maximized),
             notes_focus: self.fixed.as_ref().map_or(Hit::None, |v| v.notes_focus),
             notes: self
@@ -1223,6 +1252,7 @@ impl Engine {
             updates,
             filter: self.filter.clone(),
             filter_focus: self.filter_focus,
+            filter_field: None,
             apps,
         }
     }
@@ -1409,7 +1439,7 @@ impl Engine {
                 changed
             }
             Cmd::FilterChar(c) => {
-                if self.filter.chars().count() < 40 {
+                if self.filter.chars().count() < FILTER_MAX {
                     self.filter.push(c);
                     self.sel = 0;
                     self.sel_touched = false;
@@ -2117,6 +2147,10 @@ impl Engine {
                 self.own.when_idle = true;
                 self.notice = Some("Hub restarts when the installs are done".to_string());
             }
+            Apply::Busy => {
+                self.own.when_idle = false;
+                self.notice = Some(BUSY.to_string());
+            }
             Apply::Swapped => {
                 self.own.when_idle = false;
                 self.own.restart = Some(staged.exe);
@@ -2306,10 +2340,7 @@ impl Engine {
 
     fn settings_model(&self) -> crate::settings::Model {
         let (hub_status, hub_button) = match (&self.own.exe, &self.own.status) {
-            (None, _) => (
-                "This copy was not installed, so it cannot update itself.".to_string(),
-                "Update Hub",
-            ),
+            (None, _) => (String::new(), "Update Hub"),
             (Some(_), s @ Status::Ready(_)) => (s.label(), "Restart now"),
             (Some(_), Status::None) => (
                 if self.last_check.is_some() {
@@ -2330,6 +2361,7 @@ impl Engine {
             version: env!("CARGO_PKG_VERSION").to_string(),
             hub_status,
             hub_button,
+            hub_disabled: self.own.exe.is_none().then(|| NOT_INSTALLED.to_string()),
         }
     }
 
@@ -2337,6 +2369,11 @@ impl Engine {
     /// what it shows, so a change made through the tray menu appears in it.
     pub fn settings_rows(&self) -> Vec<SettingRow> {
         crate::settings::rows(&self.settings_model())
+    }
+
+    /// Why "Update Hub" is disabled in the card, or `None` when it can be pressed.
+    pub fn settings_disabled(&self) -> Option<String> {
+        self.settings_model().hub_disabled
     }
 
     /// A change made in the card: applied and saved. False for an id or a value that is not one.
@@ -2361,7 +2398,7 @@ impl Engine {
     /// A button of the card was pressed: "Update Hub" restarts into a downloaded update, or looks
     /// for one (Hub's own manifest is the first request of any check).
     pub fn setting_action(&mut self, id: u32) -> bool {
-        if id != crate::settings::UPDATE_HUB || self.fixed.is_some() {
+        if id != crate::settings::UPDATE_HUB || self.fixed.is_some() || self.own.exe.is_none() {
             return false;
         }
         if matches!(self.own.status, Status::Ready(_)) {

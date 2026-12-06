@@ -264,6 +264,24 @@ fn a_copy_that_cannot_update_itself_never_asks_for_hubs_manifest() {
 }
 
 #[test]
+fn a_copy_that_cannot_update_itself_disables_update_hub_and_ignores_it() {
+    let mut fx = Fx::new("own-disabled");
+    publish_hub(&fx, "0.2.0", b"new hub bytes");
+    assert_eq!(
+        fx.eng.settings_disabled().as_deref(),
+        Some(crate::glue::NOT_INSTALLED)
+    );
+    assert!(
+        !fx.eng.setting_action(UPDATE_HUB),
+        "a disabled button does nothing"
+    );
+    assert!(!fx.eng.checking(), "and starts no check");
+    // An installed copy's button can be pressed.
+    let (fx, _exe) = world("own-enabled");
+    assert_eq!(fx.eng.settings_disabled(), None);
+}
+
+#[test]
 fn hubs_own_update_counts_in_the_badge_but_not_in_update_all() {
     let (mut fx, _exe) = world("own-badge");
     let now = check::now();
