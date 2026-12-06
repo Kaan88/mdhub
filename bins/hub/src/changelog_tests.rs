@@ -505,74 +505,118 @@ fn the_scrollbar_is_hit_only_when_the_text_scrolls_and_the_thumb_is_in_front() {
     );
 }
 
+/// The shared pointer on the page `lay`, the text at `cur`: a press at (x, y) at `now`, and
+/// the offset after it.
+fn bar_press_at(
+    bar: &mut mdshared_ui::scroll::BarPointer,
+    lay: &Layout,
+    x: f32,
+    y: f32,
+    cur: f32,
+    now: std::time::Instant,
+) -> (mdshared_ui::scroll::BarOutcome, f32) {
+    let mut vp = viewport(lay, cur);
+    let o = bar.press(&mut vp, bars(lay), x, y, now);
+    (o, offset_of(&vp, lay.notes_max_scroll))
+}
+
+fn bar_move_to(
+    bar: &mut mdshared_ui::scroll::BarPointer,
+    lay: &Layout,
+    x: f32,
+    y: f32,
+    cur: f32,
+) -> f32 {
+    let mut vp = viewport(lay, cur);
+    let _ = bar.pointer_move(&mut vp, bars(lay), x, y);
+    offset_of(&vp, lay.notes_max_scroll)
+}
+
 #[test]
 fn dragging_the_thumb_moves_the_text_in_proportion_and_clamps() {
     let (lay, _) = page("notes-long", 860, 600, 0.0, &LIGHT);
     let (track, thumb) = lay.notes_bar.unwrap();
     let max = lay.notes_max_scroll;
-    // Taken in its middle: the grab is where it was taken, below the thumb's top.
-    let grab = match bar_press(&lay, thumb.cx(), thumb.cy(), 0.0) {
-        Some(BarPress::Grab(g)) => g,
-        other => panic!("{other:?}"),
-    };
-    assert!((grab - thumb.h / 2.0).abs() < 0.01);
-    // Not moved: the text stays at the top.
-    assert_eq!(bar_drag(&lay, grab, thumb.cy()), Some(0.0));
+    let now = std::time::Instant::now();
+    let mut bar = bar_pointer();
+    // Taken in its middle: held, and the text does not jump.
+    let (o, at) = bar_press_at(&mut bar, &lay, thumb.cx(), thumb.cy(), 0.0, now);
+    assert!(o.over && !o.scrolled && at == 0.0);
+    assert!(bar.dragging().is_some());
     // Half the free track down: half the text.
     let span = track.h - thumb.h;
-    let half = bar_drag(&lay, grab, thumb.cy() + span / 2.0).unwrap();
+    let half = bar_move_to(&mut bar, &lay, thumb.cx(), thumb.cy() + span / 2.0, 0.0);
     assert!((half - max / 2.0).abs() < 0.5, "{half} vs {}", max / 2.0);
-    let quarter = bar_drag(&lay, grab, thumb.cy() + span / 4.0).unwrap();
+    let quarter = bar_move_to(&mut bar, &lay, thumb.cx(), thumb.cy() + span / 4.0, half);
     assert!((quarter - max / 4.0).abs() < 0.5);
-    // The whole way and far past it: the end; far above: the top.
-    assert!((bar_drag(&lay, grab, thumb.cy() + span).unwrap() - max).abs() < 0.5);
-    assert_eq!(bar_drag(&lay, grab, 1e9), Some(max));
-    assert_eq!(bar_drag(&lay, grab, -1e9), Some(0.0));
-    // Nothing from outside panics: NaN and infinities are no move at all.
-    assert_eq!(bar_drag(&lay, grab, f32::NAN), None);
-    assert_eq!(bar_drag(&lay, f32::INFINITY, 10.0), None);
+    // Far past either end: the end, the top.
+    assert_eq!(bar_move_to(&mut bar, &lay, thumb.cx(), 1e9, quarter), max);
+    assert_eq!(bar_move_to(&mut bar, &lay, thumb.cx(), -1e9, max), 0.0);
+    // Nothing from outside panics: NaN is no move at all.
+    assert_eq!(bar_move_to(&mut bar, &lay, f32::NAN, f32::NAN, 0.0), 0.0);
     // The drawn page at the dragged offset puts the thumb under the pointer.
+    let half = bar_move_to(&mut bar, &lay, thumb.cx(), thumb.cy() + span / 2.0, 0.0);
     let (lay2, _) = page("notes-long", 860, 600, half, &LIGHT);
     let (_, t2) = lay2.notes_bar.unwrap();
-    assert!((t2.y + grab - (thumb.cy() + span / 2.0)).abs() < 0.5);
-    // A page that does not scroll has no bar to drag.
+    assert!((t2.cy() - (thumb.cy() + span / 2.0)).abs() < 0.5);
+    // A lost press lets go, and the next move scrolls nothing.
+    assert!(bar.cancel());
+    assert_eq!(bar_move_to(&mut bar, &lay, thumb.cx(), 1e9, half), half);
+    // A page that does not scroll has no bar to take.
     let (short, _) = page("notes", 1280, 800, 0.0, &LIGHT);
-    assert_eq!(bar_drag(&short, grab, 300.0), None);
-    assert_eq!(bar_press(&short, 1270.0, 300.0, 0.0), None);
+    let (o, _) = bar_press_at(&mut bar, &short, 1270.0, 300.0, 0.0, now);
+    assert!(!o.over && bar.held().is_none());
 }
 
 #[test]
-fn a_click_on_the_track_pages_toward_it() {
+fn a_click_on_the_track_pages_toward_it_and_a_held_one_repeats() {
     let (lay, _) = page("notes-long", 860, 600, 0.0, &LIGHT);
     let (track, thumb) = lay.notes_bar.unwrap();
     let (max, view) = (lay.notes_max_scroll, lay.notes_view_h);
     let pg = scrolled(Nav::PageDown, 0.0, max, view);
     assert!(pg > 0.0 && pg < max);
-    // Below the thumb: a page down.
+    let now = std::time::Instant::now();
+    // Below the thumb: a page down, the same page the key moves.
     let below = track.bottom() - 2.0;
     assert!(below > thumb.bottom());
-    assert_eq!(
-        bar_press(&lay, track.cx(), below, 0.0),
-        Some(BarPress::Page(pg))
-    );
+    let mut bar = bar_pointer();
+    let (o, at) = bar_press_at(&mut bar, &lay, track.cx(), below, 0.0, now);
+    assert!(o.scrolled);
+    assert!((at - pg).abs() < 0.5, "{at} vs {pg}");
+    // Held: after the delay it pages again, then keeps on until the end.
+    let due = bar.deadline().expect("a held track repeats");
+    assert!(due > now);
+    let mut cur = at;
+    let mut t = due;
+    for _ in 0..1000 {
+        let Some(d) = bar.deadline() else { break };
+        t = t.max(d);
+        let mut vp = viewport(&lay, cur);
+        let _ = bar.tick(&mut vp, bars(&lay), t);
+        cur = offset_of(&vp, max);
+    }
+    assert!(cur > at, "the held track paged again");
+    assert!(bar.deadline().is_none(), "and stopped");
+    // Let go: nothing more.
+    bar.cancel();
+    assert!(bar.deadline().is_none());
     // Above the thumb (the text scrolled to its end): a page up.
     let (end, _) = page("notes-long", 860, 600, max, &LIGHT);
     let (track, thumb) = end.notes_bar.unwrap();
     let above = track.y + 2.0;
     assert!(above < thumb.y);
     let up = scrolled(Nav::PageUp, max, max, view);
-    assert!(up < max);
-    assert_eq!(
-        bar_press(&end, track.cx(), above, max),
-        Some(BarPress::Page(up))
-    );
+    let mut bar = bar_pointer();
+    let (_, at) = bar_press_at(&mut bar, &end, track.cx(), above, max, now);
+    assert!((at - up).abs() < 0.5, "{at} vs {up}");
     // Paging clamps: from near the end a page down is the end.
-    assert_eq!(
-        bar_press(&lay, track.cx(), below, max - 1.0),
-        Some(BarPress::Page(max))
-    );
+    let mut bar = bar_pointer();
+    let (_, at) = bar_press_at(&mut bar, &lay, track.cx(), below, max - 1.0, now);
+    assert_eq!(at, max);
     // Off the bar: nothing.
-    assert_eq!(bar_press(&lay, track.x - 30.0, below, 0.0), None);
+    let mut bar = bar_pointer();
+    let (o, at) = bar_press_at(&mut bar, &lay, track.x - 30.0, below, 0.0, now);
+    assert!(!o.over && at == 0.0);
 }
 
 #[test]

@@ -83,8 +83,8 @@ struct App {
     nmax: f32,
     nview: f32,
     nsig: Option<(&'static str, String, u8)>,
-    /// The notes scrollbar's thumb is being dragged, taken this far below its top.
-    ngrab: Option<f32>,
+    /// The pointer on the notes scrollbar: a thumb held, or a track held and repeating.
+    nbar: mdshared_ui::scroll::BarPointer,
     notes_focus: Hit,
     /// The last position inside this window; leaving invalidates it across redraws.
     mouse: Option<(f32, f32)>,
@@ -413,17 +413,12 @@ impl App {
 
     fn cursor_moved(&mut self, x: f32, y: f32) {
         self.mouse = Some((x, y));
-        if let Some(grab) = self.ngrab {
-            // The thumb follows the pointer; the page closed under the drag ends it.
-            match crate::changelog::bar_drag(&self.layout, grab, y) {
-                Some(next) => {
-                    if next != self.nscroll {
-                        self.nscroll = next;
-                        self.dirty = true;
-                    }
-                }
-                None => self.end_bar_drag(),
-            }
+        if self.nbar.held().is_some() {
+            // The thumb follows the pointer, a held track follows where it pages towards.
+            let bars = crate::changelog::bars(&self.layout);
+            let mut vp = crate::changelog::viewport(&self.layout, self.nscroll);
+            let o = self.nbar.pointer_move(&mut vp, bars, x, y);
+            self.bar_outcome(o, &vp);
         } else if let Some(form) = self.settings.input() {
             self.dirty |= form.pointer_move(x, y);
         } else if let Some(pop) = self.popup.input() {
@@ -445,7 +440,7 @@ impl App {
             size,
             maximized,
             self.settings.is_open() || self.popup.is_open(),
-            self.ngrab.is_some(),
+            self.nbar.dragging().is_some(),
         )
     }
 
@@ -528,11 +523,10 @@ impl App {
                 }
             }
             Hit::NotesTrack | Hit::NotesThumb => {
-                match crate::changelog::bar_press(&self.layout, x, y, self.nscroll) {
-                    Some(crate::changelog::BarPress::Grab(g)) => self.ngrab = Some(g),
-                    Some(crate::changelog::BarPress::Page(next)) => self.nscroll = next,
-                    None => {}
-                }
+                let bars = crate::changelog::bars(&self.layout);
+                let mut vp = crate::changelog::viewport(&self.layout, self.nscroll);
+                let o = self.nbar.press(&mut vp, bars, x, y, Instant::now());
+                self.bar_outcome(o, &vp);
                 self.dirty = true;
             }
             hit => {
@@ -651,10 +645,34 @@ impl App {
         self.settings_outcome(outcome);
     }
 
-    /// The button was released or the window lost focus: the thumb drag ends.
+    /// The button was released or the window lost focus: the thumb or the held track lets go
+    /// (and a track's repeat stops).
     fn end_bar_drag(&mut self) {
-        if self.ngrab.take().is_some() {
+        if self.nbar.held().is_some() {
+            self.nbar.cancel();
             self.dirty = true;
+        }
+    }
+
+    /// What the notes scrollbar did: the text's new offset, and a frame when anything changed.
+    fn bar_outcome(
+        &mut self,
+        o: mdshared_ui::scroll::BarOutcome,
+        vp: &mdshared_ui::viewport::Viewport,
+    ) {
+        if o.scrolled {
+            self.nscroll = crate::changelog::offset_of(vp, self.nmax);
+        }
+        self.dirty |= o.changed || o.scrolled;
+    }
+
+    /// The held track's repeat, when it is due: one more page.
+    fn bar_tick(&mut self, now: Instant) {
+        if self.nbar.deadline().is_some_and(|t| now >= t) {
+            let bars = crate::changelog::bars(&self.layout);
+            let mut vp = crate::changelog::viewport(&self.layout, self.nscroll);
+            let o = self.nbar.tick(&mut vp, bars, now);
+            self.bar_outcome(o, &vp);
         }
     }
 
@@ -1194,12 +1212,18 @@ impl ApplicationHandler<Event> for App {
         if motion::take_due(&mut self.motion.due, Instant::now()) {
             self.dirty = true;
         }
+        self.bar_tick(Instant::now());
         if self.dirty
             && let Some(w) = &self.window
         {
             w.request_redraw();
         }
-        let mut until = self.exit_at.into_iter().chain(self.motion.due).min();
+        let mut until = self
+            .exit_at
+            .into_iter()
+            .chain(self.motion.due)
+            .chain(self.nbar.deadline())
+            .min();
         if let Some(t) = self.closing {
             until = Some(until.map_or(t, |u| u.min(t)));
         }
@@ -1380,7 +1404,7 @@ impl App {
         self.nmax = 0.0;
         self.nview = 0.0;
         self.nsig = None;
-        self.ngrab = None;
+        self.nbar.cancel();
         self.notes_focus = Hit::None;
         self.mouse = None;
         self.cursor.forget();
@@ -1621,7 +1645,7 @@ pub fn run(mut args: Args, started: Instant) -> i32 {
         nscroll: 0.0,
         nmax: 0.0,
         nview: 0.0,
-        ngrab: None,
+        nbar: crate::changelog::bar_pointer(),
         notes_focus: Hit::None,
         nsig: None,
         mouse: None,

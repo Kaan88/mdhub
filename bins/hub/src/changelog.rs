@@ -15,6 +15,7 @@ use crate::vm::{Hit, Layout, NotesState, NotesVm, Pointer};
 use mdshared_ui::gfx::{Face, Painter, Rect, Rgb, mix};
 use mdshared_ui::scroll;
 use mdshared_ui::theme::Palette;
+use mdshared_ui::viewport::Viewport;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -1229,60 +1230,46 @@ pub fn scrolled(nav: Nav, cur: f32, max: f32, view: f32) -> f32 {
 
 // ---- the scrollbar under the pointer -----------------------------------------------------------
 
-/// What a press on the notes page's scrollbar does.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum BarPress {
-    /// The thumb was taken this far below its top: the drag keeps it there under the pointer.
-    Grab(f32),
-    /// The track was clicked off the thumb: the text is now at this offset, a page toward it.
-    Page(f32),
+/// The overlap a track page keeps in view, as the keys' Page Up and Page Down keep ([`scrolled`]).
+pub const PAGE_OVERLAP: f64 = 40.0;
+
+/// The pointer on the notes page's scrollbar: the shared one (`scroll::BarPointer`), paging by
+/// the view less [`PAGE_OVERLAP`] and repeating while the track is held.
+pub fn bar_pointer() -> scroll::BarPointer {
+    scroll::BarPointer::new().overlap(PAGE_OVERLAP)
 }
 
-/// A press at (`x`, `y`) on the page last drawn into `lay`, the text at `cur`: what it does to the
-/// scrollbar, or None when it is not on it (or the text cannot scroll).
-pub fn bar_press(lay: &Layout, x: f32, y: f32, cur: f32) -> Option<BarPress> {
-    let (_, thumb) = lay.notes_bar?;
-    if !y.is_finite() {
-        return None;
-    }
-    match lay.at(x, y) {
-        Hit::NotesThumb => Some(BarPress::Grab(y - thumb.y)),
-        Hit::NotesTrack => {
-            let nav = if y < thumb.y {
-                Nav::PageUp
-            } else if y >= thumb.bottom() {
-                Nav::PageDown
-            } else {
-                return None;
-            };
-            Some(BarPress::Page(scrolled(
-                nav,
-                cur,
-                lay.notes_max_scroll,
-                lay.notes_view_h,
-            )))
+/// The page's bars as the shared pointer takes them: the one vertical bar last drawn, or none.
+pub fn bars(lay: &Layout) -> scroll::Bars {
+    (lay.notes_bar, None)
+}
+
+/// The text as a viewport at offset `cur`, for the shared pointer: its view is the page's last
+/// drawn height and its content that plus how far it scrolls. Numbers that are not finite count
+/// as 0.
+pub fn viewport(lay: &Layout, cur: f32) -> Viewport {
+    let fin = |v: f32| {
+        if v.is_finite() {
+            v.max(0.0) as f64
+        } else {
+            0.0
         }
-        _ => None,
-    }
+    };
+    let view = fin(lay.notes_view_h);
+    let mut vp = Viewport::new((0.0, view + fin(lay.notes_max_scroll)), (0.0, view));
+    vp.offset.1 = fin(cur);
+    vp
 }
 
-/// The text's offset while the thumb, taken `grab` below its top, is under a pointer at `y`:
-/// proportional to where the thumb is on its track, clamped to `0..=max`. None when there is no bar
-/// (the page closed or stopped scrolling) or the numbers are not finite.
-pub fn bar_drag(lay: &Layout, grab: f32, y: f32) -> Option<f32> {
-    let (track, thumb) = lay.notes_bar?;
-    let to = y - grab;
-    let (max, view) = (lay.notes_max_scroll, lay.notes_view_h);
-    if !to.is_finite() || !max.is_finite() || !view.is_finite() {
-        return None;
-    }
-    let max = max.max(0.0);
-    let at = scroll::offset_for_thumb(track, thumb.h, to, max + view, view);
-    Some(if at.is_finite() {
+/// The offset a scrolled viewport holds, clamped to `0..=max` as the page keeps it.
+pub fn offset_of(vp: &Viewport, max: f32) -> f32 {
+    let at = vp.offset.1 as f32;
+    let max = if max.is_finite() { max.max(0.0) } else { 0.0 };
+    if at.is_finite() {
         at.clamp(0.0, max)
     } else {
         0.0
-    })
+    }
 }
 
 /// Is the resolved pointer target on the scrollbar (track or thumb)?
