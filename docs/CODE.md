@@ -78,7 +78,8 @@ No cross-machine pixel comparison in CI (fonts differ).
 `tools/samples/<app>/hub.txt` are written by `tools/make-samples.ps1`; they must parse.
 `crates/hub-core/tests/samples.rs` reads the sample of every catalog app from
 `concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/samples/")`, parses it with that app's catalog
-entry and round-trips it through the writer, so a new catalog app needs a sample too.
+entry and round-trips it through the writer, so add a sample when a new catalog app publishes a release. Apps awaiting a sample are listed
+in the test.
 
 ## Writing a hub.txt
 

@@ -371,6 +371,24 @@ the window instead (or it is already hidden), use the tray's Quit command and co
 Declining the app's prompt leaves it running. If it stays open past Hub's 30-second wait,
 the update stops without running Setup; quit and retry when ready.
 
+## Claude Workers (`Kaan88/claude-workers`)
+
+Hub discovers `hub.txt` at `releases/latest/download/hub.txt`. The public latest release needs
+`claude-workers-setup-<version>.exe`, `hub.txt` and `release-notes-<version>.md`. The
+app's `packaging/inno/release.ps1` writes the manifest with the installer's exact size,
+SHA-256 and tag-specific URL. Until that release is available, Hub shows “No release information.”
+
+| Item | Value |
+|---|---|
+| kind | `setup` (per-user Inno, `%LOCALAPPDATA%\Programs\Claude Workers`) |
+| exe and wait | `claude-workers.exe` |
+| uninstall | `{a95ad41d-45dc-4d47-a6bc-67ba26bd9cd9}_is1` |
+| silent, scope | `/SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART`, `user` |
+| `setup_closes_app` | true (`CloseApplications=yes`, filtered to the desktop exe) |
+
+Setup bundles and registers the workers MCP bridge. It can install Node.js and Claude Code
+if those prerequisites are missing. Use Windows Installed apps to run the Inno uninstaller.
+
 ## Days
 
 | Where | Days |

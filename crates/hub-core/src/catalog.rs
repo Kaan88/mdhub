@@ -1,5 +1,6 @@
 //! The apps Hub knows: compiled in. Adding one is a new entry and a release of Hub.
-//! Scope, by the owner: mdedit, mdview, Sprawl, Inbound, Purge, mdmail, Claude Switch, Sözlük.
+//! Scope, by the owner: mdedit, mdview, Sprawl, Inbound, Purge, mdmail, Claude Switch, Sözlük,
+//! Claude Workers.
 
 pub struct CatalogApp {
     /// Lower-case id; the `app:` of its hub.txt.
@@ -33,7 +34,7 @@ pub struct CatalogApp {
     pub glyph: &'static str,
 }
 
-pub const CATALOG: [CatalogApp; 8] = [
+pub const CATALOG: [CatalogApp; 9] = [
     CatalogApp {
         id: "mdedit",
         name: "mdedit",
@@ -172,6 +173,23 @@ pub const CATALOG: [CatalogApp; 8] = [
         tile: [0xc6, 0x28, 0x28],
         glyph: "view",
     },
+    CatalogApp {
+        id: "claude-workers",
+        name: "Claude Workers",
+        blurb: "Hand Claude Code tasks to workers on other models",
+        repo: "claude-workers",
+        exe: "claude-workers.exe",
+        launch_args: &[],
+        folder: "Claude Workers",
+        machine_folder: None,
+        uninstall_keys: &["{a95ad41d-45dc-4d47-a6bc-67ba26bd9cd9}_is1"],
+        wait: &["claude-workers.exe"],
+        // Inno closes the desktop exe. The bridge runs under Node.js outside the install folder.
+        setup_closes_app: true,
+        legacy_manifest: None,
+        tile: [0x35, 0x70, 0x73],
+        glyph: "code",
+    },
 ];
 
 pub fn find(id: &str) -> Option<&'static CatalogApp> {
@@ -206,7 +224,17 @@ mod tests {
             .filter(|a| a.setup_closes_app)
             .map(|a| a.id)
             .collect();
-        assert_eq!(flagged, ["sprawl", "inbound", "purge", "mdmail", "sozluk"]);
+        assert_eq!(
+            flagged,
+            [
+                "sprawl",
+                "inbound",
+                "purge",
+                "mdmail",
+                "sozluk",
+                "claude-workers"
+            ]
+        );
     }
 
     #[test]
@@ -262,6 +290,38 @@ mod tests {
             app.latest_url("hub.txt"),
             "https://github.com/Kaan88/tdk-sozluk-rs/releases/latest/download/hub.txt"
         );
+    }
+
+    #[test]
+    fn claude_workers_matches_its_per_user_setup() {
+        let app = find("claude-workers").unwrap();
+        assert_eq!(app.name, "Claude Workers");
+        assert_eq!(
+            app.blurb,
+            "Hand Claude Code tasks to workers on other models"
+        );
+        assert_eq!(app.repo, "claude-workers");
+        assert_eq!(app.exe, "claude-workers.exe");
+        assert!(app.launch_args.is_empty());
+        assert_eq!(app.folder, "Claude Workers");
+        assert_eq!(app.machine_folder, None);
+        assert_eq!(
+            app.uninstall_keys,
+            ["{a95ad41d-45dc-4d47-a6bc-67ba26bd9cd9}_is1"]
+        );
+        assert_eq!(app.wait, ["claude-workers.exe"]);
+        assert!(app.setup_closes_app);
+        assert_eq!(app.legacy_manifest, None);
+        assert_eq!(
+            app.latest_url("hub.txt"),
+            "https://github.com/Kaan88/claude-workers/releases/latest/download/hub.txt"
+        );
+        assert!(app.url_allowed(
+            "https://github.com/Kaan88/claude-workers/releases/download/v0.3.1/claude-workers-setup-0.3.1.exe"
+        ));
+        assert!(!app.url_allowed(
+            "https://github.com/Kaan88/claude-switch/releases/download/v0.3.1/claude-workers-setup-0.3.1.exe"
+        ));
     }
 
     #[test]

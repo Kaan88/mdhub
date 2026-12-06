@@ -1,7 +1,7 @@
 # What an app must do to work with Hub
 
 **Read this first if you are an agent (or a person) working in another repository** (mdedit, mdview,
-Sprawl, Inbound, Purge, mdmail, Claude Switch, Sözlük, or a later app) and the task says "for Hub", "hub.txt", "make it work with the
+Sprawl, Inbound, Purge, mdmail, Claude Switch, Sözlük, Claude Workers, or a later app) and the task says "for Hub", "hub.txt", "make it work with the
 launcher". This is the contract. It is kept true: if the code in `crates/hub-core` disagrees with
 this file, the code is right and this file is a bug, so say so in your pull request.
 
@@ -69,14 +69,13 @@ windows-x86_64.setup.scope: machine
 ```
 
 Examples for every catalog app that has a release to take them from: `tools/samples/<app>/hub.txt`
-(Purge's is its v0.1.0 release's own `hub.txt`; mdmail (was Barbican) and Claude Switch have none until released; Sözlük's is its v0.3.0 `hub.txt`).
-`crates/hub-core/tests/samples.rs` checks that each one parses, and that the only app without a
-sample is the one it names.
+(Purge's is its v0.1.0 release's own `hub.txt`; mdmail (was Barbican), Claude Switch and Claude Workers have no checked-in sample; Sözlük's is its v0.3.0 `hub.txt`).
+`crates/hub-core/tests/samples.rs` checks that each one parses, and that apps without samples are the ones it names.
 
 | Key | Rule |
 |---|---|
 | `hub: 1` | First meaningful line. Any other number is refused. |
-| `app` | The catalog id (`mdedit`, `mdview`, `sprawl`, `inbound`, `purge`, `mdmail`, `claude-switch`, `sozluk`). Must match. |
+| `app` | The catalog id (`mdedit`, `mdview`, `sprawl`, `inbound`, `purge`, `mdmail`, `claude-switch`, `sozluk`, `claude-workers`). Must match. |
 | `version` | `X.Y.Z` or `X.Y.Z-pre`. Hub compares versions SemVer-style. |
 | `date` | `YYYY-MM-DD`, the release day. |
 | `notes` | One line, at most 1024 **bytes**, no control characters. |
