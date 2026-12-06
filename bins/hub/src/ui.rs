@@ -311,7 +311,6 @@ mod tests {
             [255, 0, 0],
             LIGHT.page,
         );
-        drop(p);
         bmp
     }
 
