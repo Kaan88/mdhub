@@ -9,10 +9,10 @@ publish = false
 
 # The shared crates, moved together (docs/CODE.md).
 [workspace.dependencies]
-mdshared-app = { git = "https://github.com/Kaan88/markdown-shared-rs", rev = "a86a6d1108169e39c0c6cbf2c546adc4b46b2541" }
-mdshared-text = { git = "https://github.com/Kaan88/markdown-shared-rs", rev = "a86a6d1108169e39c0c6cbf2c546adc4b46b2541" }
-mdshared-ui = { git = "https://github.com/Kaan88/markdown-shared-rs", rev = "a86a6d1108169e39c0c6cbf2c546adc4b46b2541" }
-mdshared-fetch = { git = "https://github.com/Kaan88/markdown-shared-rs", rev = "a86a6d1108169e39c0c6cbf2c546adc4b46b2541" }
+mdshared-app = { git = "https://github.com/Kaan88/markdown-shared-rs", rev = "7804f59a1b49dcee0fed4148b13bff1269adcb37" }
+mdshared-text = { git = "https://github.com/Kaan88/markdown-shared-rs", rev = "7804f59a1b49dcee0fed4148b13bff1269adcb37" }
+mdshared-ui = { git = "https://github.com/Kaan88/markdown-shared-rs", rev = "7804f59a1b49dcee0fed4148b13bff1269adcb37" }
+mdshared-fetch = { git = "https://github.com/Kaan88/markdown-shared-rs", rev = "7804f59a1b49dcee0fed4148b13bff1269adcb37" }
 
 [profile.release]
 opt-level = 3
