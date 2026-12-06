@@ -1240,6 +1240,7 @@ impl Engine {
             settings: self.fixed.as_ref().and_then(|v| v.settings.clone()),
             demo_menu: self.fixed.as_ref().is_some_and(|v| v.demo_menu),
             demo_dropdown: self.fixed.as_ref().is_some_and(|v| v.demo_dropdown),
+            demo_tip: self.fixed.as_ref().and_then(|v| v.demo_tip),
             maximized: self.fixed.as_ref().is_some_and(|v| v.maximized),
             notes_focus: self.fixed.as_ref().map_or(Hit::None, |v| v.notes_focus),
             notes: self

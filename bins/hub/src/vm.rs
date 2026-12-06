@@ -121,6 +121,8 @@ pub struct Vm {
     /// Settled overlay specimens; never supplied by a live engine.
     pub demo_menu: bool,
     pub demo_dropdown: bool,
+    /// The tip of this control, drawn as if the pointer had rested on it.
+    pub demo_tip: Option<Hit>,
     /// The release notes view: when it is Some, it takes the content area (the list and the pane
     /// are not drawn) until it is closed.
     pub notes: Option<NotesVm>,

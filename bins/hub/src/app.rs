@@ -27,6 +27,7 @@ use mdshared_ui::keys::{Mods, key_name};
 use mdshared_ui::settings::Outcome;
 use mdshared_ui::textfield::{FieldArea, FieldInput, FieldOutcome};
 use mdshared_ui::theme::{DARK, LIGHT, Palette};
+use mdshared_ui::tooltip::Tooltip;
 use mdshared_ui::window::edge_at;
 use std::num::NonZeroU32;
 use std::rc::Rc;
@@ -90,6 +91,8 @@ struct App {
     /// The engine keeps the filter itself; an edit here is handed to it ([`Self::filter_outcome`]).
     filter_field: crate::vm::FilterField,
     filter_in: FieldInput,
+    /// The tooltip of the button under the pointer that has one (`tips.rs`).
+    tooltip: Tooltip<Hit>,
     notes_focus: Hit,
     /// The last position inside this window; leaving invalidates it across redraws.
     mouse: Option<(f32, f32)>,
@@ -392,6 +395,14 @@ impl App {
             self.filter_in.cancel();
         }
         self.filter_in.draw_menu(&mut p, &pal, area);
+        // A tip over the window, not over a menu or the card (they hide it).
+        if !self.popup.is_open()
+            && !self.settings.is_open()
+            && !self.filter_in.menu_open()
+            && let Some(o) = self.tooltip.shown()
+        {
+            crate::tips::draw(&mut p, &pal, o.key, o.anchor, lw, lh);
+        }
         let anim = &mut motion.anim;
         let menu = self.popup.draw(anim, "row-menu", |m, t, anim| {
             m.draw(&mut p, &pal, area, t, anim)
@@ -522,6 +533,15 @@ impl App {
             _ => None,
         };
         self.dirty |= self.engine.set_hover(row) | self.engine.set_hot(hot);
+        let over = match (target, self.mouse) {
+            (PointerTarget::Control(hit), Some(_)) => crate::tips::over(&self.layout, hit),
+            _ => None,
+        };
+        let now = Instant::now();
+        self.dirty |= match self.mouse {
+            Some(at) => self.tooltip.hover_at(now, over, at),
+            None => self.tooltip.hover(now, None),
+        };
         self.dirty |= self
             .vm
             .notes
@@ -546,6 +566,8 @@ impl App {
 
     fn mouse_press(&mut self) {
         self.cancel_press();
+        self.tooltip.press(Some(self.pointer_target().hit()));
+        self.dirty = true;
         let Some((x, y)) = self.mouse else { return };
         if self.filter_press(x, y) {
             return;
@@ -937,6 +959,10 @@ impl App {
         if ev.state != ElementState::Pressed {
             return;
         }
+        if self.tooltip.shown().is_some() {
+            self.dirty = true;
+        }
+        self.tooltip.hide();
         if self.settings.is_open() {
             self.settings_key(&ev);
             return;
@@ -1217,6 +1243,7 @@ impl ApplicationHandler<Event> for App {
                     self.refresh_motion_policy();
                 }
                 if !focused {
+                    self.tooltip.hide();
                     self.dirty |= self.filter_in.cancel();
                     self.end_bar_drag();
                     self.end_settings_press();
@@ -1264,6 +1291,7 @@ impl ApplicationHandler<Event> for App {
                 ..
             } => self.context_press(),
             WindowEvent::MouseWheel { delta, .. } => {
+                self.tooltip.hide();
                 let dy = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y * ROW_H,
                     MouseScrollDelta::PixelDelta(p) => p.y as f32 / self.scale,
@@ -1347,6 +1375,9 @@ impl ApplicationHandler<Event> for App {
             self.dirty = true;
         }
         self.bar_tick(Instant::now());
+        if self.tooltip.tick(Instant::now()) {
+            self.dirty = true;
+        }
         if self
             .filter_in
             .deadline()
@@ -1370,6 +1401,7 @@ impl ApplicationHandler<Event> for App {
             .chain(self.motion.due)
             .chain(self.nbar.deadline())
             .chain(self.filter_in.deadline())
+            .chain(self.tooltip.deadline())
             .min();
         if let Some(t) = self.closing {
             until = Some(until.map_or(t, |u| u.min(t)));
@@ -1795,6 +1827,7 @@ pub fn run(mut args: Args, started: Instant) -> i32 {
         nbar: crate::changelog::bar_pointer(),
         filter_field: crate::vm::FilterField::new(),
         filter_in: FieldInput::new().undo_rows(true),
+        tooltip: Tooltip::new(),
         notes_focus: Hit::None,
         nsig: None,
         mouse: None,

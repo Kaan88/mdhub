@@ -46,6 +46,9 @@ pub const NAMES: &[&str] = &[
     "pressed-primary",
     "hover-open",
     "hover-menu",
+    "tip-settings",
+    "tip-menu",
+    "tip-check",
     "close-question",
     "close-question-yes",
     "close-question-no",
@@ -79,6 +82,11 @@ pub fn draw_overlays(
     vm: &Vm,
     lay: &Layout,
 ) {
+    if let Some(hit) = vm.demo_tip
+        && let Some(o) = crate::tips::over(lay, hit)
+    {
+        crate::tips::draw(p, pal, hit, o.anchor, area.w, area.h);
+    }
     if vm.demo_menu
         && let Some((anchor, _)) = lay.hits.iter().find(|(_, h)| *h == Hit::Menu(0))
         && let Some(app) = vm.apps.first()
@@ -608,7 +616,7 @@ pub fn build(name: &str, view: View) -> Option<Vm> {
         // its minimize button, "Check now", "Update all" (and that one held down), a row's Open
         // button and its "..." menu (the row under them lit as well).
         "hover-close" | "hover-min" | "hover-bar" | "hover-primary" | "pressed-primary"
-        | "hover-open" | "hover-menu" => {
+        | "hover-open" | "hover-menu" | "tip-settings" | "tip-menu" | "tip-check" => {
             let mut v = build("main", view)?;
             let hot = match name {
                 "hover-close" => Hit::Close,
@@ -616,8 +624,15 @@ pub fn build(name: &str, view: View) -> Option<Vm> {
                 "hover-bar" => Hit::CheckNow,
                 "hover-primary" | "pressed-primary" => Hit::UpdateAll,
                 "hover-open" => Hit::Action(1, Act::Open),
+                "tip-settings" => Hit::Settings,
+                "tip-check" => Hit::CheckNow,
                 _ => Hit::Menu(1),
             };
+            // The tip after the pointer rested: the sliders button's name, "..." and its
+            // shortcut, "Check now" and its shortcut.
+            if name.starts_with("tip-") {
+                v.demo_tip = Some(hot);
+            }
             if matches!(hot, Hit::Action(..) | Hit::Menu(_)) {
                 v.hover = Some(1);
             }

@@ -30,6 +30,7 @@ mod placement;
 mod popup;
 mod settings;
 mod shot;
+mod tips;
 mod trace;
 mod tray;
 mod ui;
