@@ -4,6 +4,7 @@ use crate::motion::ButtonLook;
 use mdshared_ui::chrome::button_fill;
 use mdshared_ui::gfx::{Face, Painter, Rect, Rgb, mix};
 use mdshared_ui::glyph;
+use mdshared_ui::slider::{ProgressLook, draw_progress_with};
 use mdshared_ui::theme::Palette;
 
 pub const LIST_ICON: &str = glyph::OUTLINE;
@@ -240,19 +241,20 @@ pub fn quiet_fill(p: &mut Painter, pal: &Palette, r: Rect, radius: f32, look: Bu
     }
 }
 
+/// A download or verify bar: the shared bar (`slider::draw_progress_with`), as high as `r`, a
+/// round least fill for any fraction above zero, Hub's track over `bg` and fill `c`.
 pub fn progress(p: &mut Painter, pal: &Palette, r: Rect, f: f32, c: Rgb, bg: Rgb) {
     if r.w <= 0.0 || r.h <= 0.0 {
         return;
     }
-    let f = if f.is_finite() {
-        f.clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    p.rbox(r, r.h / 2.0, mix(bg, pal.text, 0.14));
-    if f > 0.0 {
-        p.rbox(Rect::new(r.x, r.y, (r.w * f).max(r.h), r.h), r.h / 2.0, c);
-    }
+    draw_progress_with(p, pal, r, f, progress_look(pal, c, bg));
+}
+
+fn progress_look(pal: &Palette, c: Rgb, bg: Rgb) -> ProgressLook {
+    let mut look = ProgressLook::default();
+    look.track = Some(mix(bg, pal.text, 0.14));
+    look.fill = Some(c);
+    look
 }
 
 pub fn dot(p: &mut Painter, x: f32, cy: f32, c: Rgb) {
@@ -283,4 +285,42 @@ pub fn kv(
         yy += 18.0;
     }
     yy.max(y + 18.0) + 4.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mdshared_ui::theme::LIGHT;
+
+    /// The red channel minus the green at (x, y), the bitmap being BGRA: high where the red fill is.
+    fn red_at(bmp: &mdshared_text::bitmap::Bitmap, x: u32, y: u32) -> i32 {
+        let i = ((y * bmp.width + x) * 4) as usize;
+        bmp.pixels[i + 2] as i32 - bmp.pixels[i + 1] as i32
+    }
+
+    fn bar(f: f32) -> mdshared_text::bitmap::Bitmap {
+        let mut bmp = mdshared_text::bitmap::Bitmap::new(100, 10);
+        bmp.clear([255, 255, 255]);
+        let mut gfx = mdshared_ui::gfx::Gfx::new();
+        let mut p = Painter::new(&mut bmp, &mut gfx, 1.0);
+        progress(
+            &mut p,
+            &LIGHT,
+            Rect::new(0.0, 2.0, 100.0, 6.0),
+            f,
+            [255, 0, 0],
+            LIGHT.page,
+        );
+        drop(p);
+        bmp
+    }
+
+    #[test]
+    fn a_bar_shows_a_round_least_fill_above_zero_and_none_at_zero_or_nan() {
+        assert!(red_at(&bar(0.01), 3, 5) > 200, "a sliver is a dot");
+        assert!(red_at(&bar(0.0), 3, 5) < 50, "nothing at zero");
+        assert!(red_at(&bar(f32::NAN), 3, 5) < 50, "nothing for NaN");
+        assert!(red_at(&bar(1.0), 96, 5) > 200, "full to the end");
+        assert!(red_at(&bar(0.5), 80, 5) < 50, "half stops half way");
+    }
 }
