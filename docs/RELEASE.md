@@ -1,9 +1,7 @@
 # Release
 
-**Every release is cut by the owner saying so, and pushed as a tag.** `Kaan88/mdhub` exists and is
-still private (a working name, plan question 1; make it public with
-`gh repo edit Kaan88/mdhub --visibility public --accept-visibility-change-consequences` before Hub
-updates itself from it). `v0.1.0` to `v0.1.3` are published from it, each with the four assets below.
+**Every release is cut by the owner saying so, and pushed as a tag.** `Kaan88/mdhub` is public
+(D-051), so installed copies can read its releases and update themselves. `v0.1.0` to `v0.1.3` are published from it, each with the four assets below.
 
 ## What Hub's own release carries (self-update is built and has run once)
 
