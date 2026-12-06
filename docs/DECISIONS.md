@@ -479,6 +479,13 @@ app's `packaging/icons/model-gateway-128.png`. The first public release supplies
 manifest. The default window grows by 52 logical px to 860×764 to keep the details visible
 with nine rows, extending D-037 and D-042. Would change: a new installer or install folder.
 
+## D-051 The repository is public (2026-12-07)
+`Kaan88/mdhub` is public, which `docs/RELEASE.md` named as the condition for installed copies to
+update themselves from its releases. The v0.1.7 release text, written while Sözlük's releases were
+private, now says Sözlük can be installed, on GitHub and in `docs/release-notes/0.1.7.md`. The
+Barbican-to-mdmail migration D-046 left open is dropped at the owner's word. Would change: the
+repository made private again.
+
 ## D-052 Pin shared at 7804f59 and use its pieces where Hub drew its own (2026-12-07)
 Moves all four crates together from `a86a6d1` to `7804f59a1b49dcee0fed4148b13bff1269adcb37`,
 superseding D-047's pin; no new package in `Cargo.lock` (D-006 holds). Following
