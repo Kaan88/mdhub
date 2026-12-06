@@ -201,6 +201,12 @@ follow the next plain move.
 Filtering: the wide toolbar always shows the field; under 900 logical px the search button opens
 it, as does Ctrl+F. The toolbar shows Clear while a query is active; an empty result says why.
 Esc in the field clears the query first, then leaves the field, rather than dismissing an offer.
+The field is the shared `FramedField` (underline edge, undo) wired through `FieldInput` in
+`app.rs` (D-052): presses, drags, the right-click edit menu, keys with the clipboard, and its
+deadline; focus loss cancels it. Its edits go to `Engine::set_filter` (40 characters, no control
+characters), and the engine's filter is set back into the field when a clear or Esc changes it.
+The view draws the field `Vm.filter_field` carries (a picture draws one holding `Vm.filter`), and
+hands it back in `Layout` so its scroll keeps the caret in view. The caret does not blink.
 While editing at a narrow width, the field takes priority if the left commands do not fit.
 `Vm.updates` and Update all use the same catalog-wide eligibility; the grid summary counts only
 visible apps.
@@ -254,11 +260,11 @@ and pane. An offer stays above the notes header in its own strip. `Layout` repor
 `NotesBack`, `NotesRetry`, `NotesPage`, `NotesTrack`, `NotesThumb` (the thumb front-most), and
 `notes_bar` (track, thumb) as drawn. `app.rs` keeps the page's own scroll (the list's is kept
 while it is open): wheel, arrows, PageUp/PageDown/Space, Home/End (`changelog::scrolled`, pure).
-The scrollbar, from the last frame's `Layout` (pure, in `changelog.rs`): `bar_press` turns a press
-on the thumb into `Grab(dy)` (where it was taken) and one on the track off the thumb into a page
-toward it; `bar_drag` puts the thumb's top at pointer y less dy and turns that into the text's
-offset with the shared `scroll::offset_for_thumb`, clamped, None on a closed page or a non-finite
-number. `app.rs` holds `ngrab` from the press to the release (or the window losing focus), and
+The scrollbar is the shared `scroll::BarPointer` (D-052): `changelog.rs` gives it the last frame's
+bar (`bars`), the text as a `Viewport` (`viewport`, `offset_of`) and a page overlap of 40 px, the
+keys' own. A press on the thumb holds it where it was taken; one on the track pages toward it and,
+held, repeats after 200 ms and every 50 ms until the thumb reaches the pointer; its deadline wakes
+the loop. `app.rs` keeps the pointer (`nbar`), lets it go on release or focus loss, and
 sets `NotesVm.bar_active` before each frame while the pointer is on the bar or drags it: the
 shared bar eases between narrow and wide (the hit track and drag maths stay fixed). The bar
 is inset by the window's resize-band width so its visible thumb is not a resize target.
@@ -269,9 +275,10 @@ styling, not clickable controls.
 `changelog.rs`: `parse` (headings `#`..`###`, bullet and numbered lists with nesting up to 3 and
 continuation lines, paragraphs, fenced code, rules, table rows as mono lines; the rest is text),
 `inline` (bold, italic, code, links as their text, escapes; an opener with no closer is text;
-`snake_case` is not italic), `layout` (words measured once, wrapped to the column, a word wider
-than the column cut by characters, runs of one style merged, inline code with a fill) and `laid`
-(the layout kept for the text, width and scale), `draw_page`. A scroll frame walks the laid
+`snake_case` is not italic), `layout` (each heading, paragraph and item one shaped
+`richtext::block` with weight, italic and mono spans, inline code a span highlight, a word wider
+than the column broken by zero-width spaces; D-052) and `laid` (the layout kept for the text,
+width, scale and palette), `draw_page`. A scroll frame walks the laid
 primitives and draws those in view. Limits: 20,000 lines, 3,000 blocks, 1,500 characters a line,
 300 lines a code block, 4,000 characters an item, depth 3. Shots: `notes`, `notes-loading`,
 `notes-failed`, `notes-nofile`, `notes-long`, `notes-bar-active` (the long page, its bar under
@@ -304,7 +311,10 @@ swaps only when `busy` is false, by handing that file to `updater::install` (whi
 swaps all or none and puts the old exe back on a failure), then removes the spent download and
 records the version (`updater::record_version`, only for the installed exe whose folder is the
 uninstall entry's `InstallLocation`, never when `HUB_DATA` is set, and not at all on the quit path:
-`apply_on_quit`); `clean_up` is `updater::clean_up` plus the download; `restart` starts the new
+`apply_on_quit`); the swap and `clean_up` go through one `updater::Guarded` session per exe, begun at launch by
+`clean_up` (the installation's lock, the exe's identity checked, one-step replace; its app names
+no uninstall key, so only `record_after_swap` writes the entry), and a held lock is `Apply::Busy`,
+the download kept (D-052); `clean_up` also removes the download; `restart` starts the new
 exe with `relaunch`. `under(url, prefix)` pins downloads (D-022). The engine (`glue.rs`) holds a
 `Status` (None, Downloading, Ready, Failed); Ready shows the banner "Hub X is ready: restart to
 finish" with `Cmd::HubRestart` / `Cmd::HubLater`, and the status bar "Hub 0.1.0 (0.2.0 ready)".
