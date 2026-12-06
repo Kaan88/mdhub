@@ -478,3 +478,10 @@ filter covers the desktop exe, so Hub uses `setup_closes_app` (D-029). The icon 
 app's `packaging/icons/model-gateway-128.png`. The first public release supplies the sample
 manifest. The default window grows by 52 logical px to 860×764 to keep the details visible
 with nine rows, extending D-037 and D-042. Would change: a new installer or install folder.
+
+## D-051 The repository is public (2026-12-07)
+`Kaan88/mdhub` is public, which `docs/RELEASE.md` named as the condition for installed copies to
+update themselves from its releases. The v0.1.7 release text, written while Sözlük's releases were
+private, now says Sözlük can be installed, on GitHub and in `docs/release-notes/0.1.7.md`. The
+Barbican-to-mdmail migration D-046 left open is dropped at the owner's word. Would change: the
+repository made private again.
