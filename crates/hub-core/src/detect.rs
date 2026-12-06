@@ -235,8 +235,18 @@ fn norm(p: &Path) -> String {
     s.trim_end_matches('\\').to_lowercase()
 }
 
-fn same_path(a: &Path, b: &Path) -> bool {
+/// Whether two paths name the same place, compared as Windows does ([`norm`]).
+pub fn same_path(a: &Path, b: &Path) -> bool {
     norm(a) == norm(b)
+}
+
+/// The folder the `InstallLocation` of the uninstall entry at `path` (under `hive`) names, read
+/// only: [`install_folder`]'s rules, so quotes, a trailing separator and `%NAME%` are handled.
+/// `None` when there is no entry or value, or it is not an absolute path.
+pub fn install_location(hive: Hive, path: &str) -> Option<PathBuf> {
+    install_folder(&reg_string(hive, path, "InstallLocation")?, &|n| {
+        std::env::var(n).ok()
+    })
 }
 
 /// The file version of an exe or dll from its version resource: `major.minor.patch` of the

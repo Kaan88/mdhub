@@ -14,6 +14,7 @@
 //!
 //! Nothing here runs at start or at idle: the engine calls [`check`] on its schedule, after the
 //! apps (Hub checks itself first, so its own update shows at the top), on a worker thread.
+use crate::detect;
 use crate::transport::Transport;
 use mdshared_app::relaunch;
 use mdshared_app::selfupdate as swap;
@@ -232,9 +233,32 @@ fn files_of(exe: &Path) -> Files {
 /// [`updater::install`], handed the downloaded file instead of a network: it checks the file
 /// against its hash once more, stages it as `.new`, swaps it in all or none, and puts the old exe
 /// back on a failure. A failure leaves the old exe in place and discards the downloaded copy.
-/// When `staged.exe` is the exe this process runs from, the new version is also recorded in the
-/// installed-apps entry ([`updater::record_version`]).
+/// After the swap the new version is recorded in the installed-apps entry
+/// ([`record_after_swap`] says when); that is for Restart now, where Hub is not ending.
 pub fn apply_when_idle(staged: &Staged, busy: bool) -> Apply {
+    apply_with(staged, busy, &|s| {
+        let installed = installed_exe();
+        // The registry is read only for a copy that is installed at all (never in a test run).
+        let location = installed.as_ref().and_then(|_| entry_location());
+        record_after_swap(
+            &s.exe,
+            installed.as_deref(),
+            location.as_deref(),
+            &|name| std::env::var_os(name),
+            &|| updater::record_version(&app(), &s.version),
+        )
+    })
+}
+
+/// [`apply_when_idle`] for a Hub that is ending: the same swap, but the installed-apps entry is
+/// left alone. A quit can come from the uninstaller (`hub --quit`), and writing the entry then
+/// would recreate the key Inno is about to delete.
+pub fn apply_on_quit(staged: &Staged, busy: bool) -> Apply {
+    apply_with(staged, busy, &|_| {})
+}
+
+/// The swap, then `after` once, only when it succeeded.
+fn apply_with(staged: &Staged, busy: bool, after: &dyn Fn(&Staged)) -> Apply {
     if busy {
         return Apply::Deferred;
     }
@@ -265,24 +289,50 @@ pub fn apply_when_idle(staged: &Staged, busy: bool) -> Apply {
     let _ = swap::remove_any(&file);
     match result {
         Ok(()) => {
-            if records_version(
-                &staged.exe,
-                installed_exe().as_deref(),
-                std::env::var_os("HUB_DATA").is_some(),
-            ) {
-                updater::record_version(&app(), &staged.version);
-            }
+            after(staged);
             Apply::Swapped
         }
         Err(e) => Apply::Failed(e),
     }
 }
 
-/// Whether a swapped exe's version goes into the installed-apps entry: only for the exe this
-/// process runs from (`installed`), and never in a sandboxed run. `HUB_DATA` names a scratch
-/// folder in every test run (CLAUDE.md rule 4), and the entry is the owner's real install's.
-fn records_version(exe: &Path, installed: Option<&Path>, sandboxed: bool) -> bool {
-    !sandboxed && installed == Some(exe)
+/// Where the installed-apps entry says Hub is installed (its `InstallLocation`, which Inno
+/// writes); `None` when there is no entry. Read only.
+fn entry_location() -> Option<PathBuf> {
+    let path = UNINSTALL_KEY.strip_prefix(r"HKCU\")?;
+    detect::install_location(detect::Hive::CurrentUser, path)
+}
+
+/// Whether a swapped exe's version goes into the installed-apps entry. All three must hold:
+/// - the exe is the one this process runs from (`installed`);
+/// - its folder is the entry's `InstallLocation` (`location`), compared as Windows compares
+///   paths. A portable `hub.exe` elsewhere is not the installed Hub, and must not write that
+///   Hub's entry;
+/// - this is no sandboxed run. `HUB_DATA` names a scratch folder in every test run (CLAUDE.md
+///   rule 4), and the entry is the owner's real install's.
+fn records_version(
+    exe: &Path,
+    installed: Option<&Path>,
+    location: Option<&Path>,
+    sandboxed: bool,
+) -> bool {
+    !sandboxed
+        && installed == Some(exe)
+        && matches!((exe.parent(), location), (Some(dir), Some(loc)) if detect::same_path(dir, loc))
+}
+
+/// Calls `record` when [`records_version`] says so. `env` reads the environment (`HUB_DATA`), so
+/// a test can say what it holds without changing this process's.
+fn record_after_swap(
+    exe: &Path,
+    installed: Option<&Path>,
+    location: Option<&Path>,
+    env: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+    record: &dyn Fn(),
+) {
+    if records_version(exe, installed, location, env("HUB_DATA").is_some()) {
+        record();
+    }
 }
 
 /// The downloaded file, if it is a file no longer than any Hub is.
@@ -467,21 +517,6 @@ mod tests {
                 .unwrap()
                 .starts_with(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\")
         );
-    }
-
-    #[test]
-    fn the_version_is_recorded_only_for_the_running_install_and_never_in_a_sandbox() {
-        let exe = Path::new(r"C:\Users\x\AppData\Local\Programs\Hub\hub.exe");
-        assert!(records_version(exe, Some(exe), false));
-        // A cargo build or another copy (no installed exe, or another path).
-        assert!(!records_version(exe, None, false));
-        assert!(!records_version(
-            exe,
-            Some(Path::new(r"D:\other\hub.exe")),
-            false
-        ));
-        // A scratch run, which must never write this PC's real entry.
-        assert!(!records_version(exe, Some(exe), true));
     }
 
     #[test]
@@ -709,11 +744,12 @@ mod tests {
     }
 
     #[test]
-    fn a_swap_that_fails_puts_the_old_exe_back() {
+    fn a_swap_that_cannot_clear_the_way_leaves_the_old_exe_and_no_staged_file() {
         let (fake, dir, exe, offer) = world("swapfail", b"new hub");
         let st = stage(&offer, &exe, &fake).unwrap();
         // A folder with something in it where the retired copy goes: the swap cannot clear the
         // way, so it fails before the exe is touched, and must leave no staged file behind.
+        // (The put-back after the exe was moved aside is the next test.)
         let in_the_way = swap::retired(&exe);
         std::fs::create_dir_all(in_the_way.join("in-the-way")).unwrap();
         let r = apply_when_idle(&st, false);
@@ -725,6 +761,149 @@ mod tests {
             in_the_way.join("in-the-way").exists(),
             "nothing else touched"
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_version_is_recorded_only_for_the_installed_exe_in_the_entrys_folder_and_never_in_a_sandbox()
+     {
+        let exe = Path::new(r"C:\Users\x\AppData\Local\Programs\Hub\hub.exe");
+        let home = Path::new(r"C:\Users\x\AppData\Local\Programs\Hub");
+        assert!(records_version(exe, Some(exe), Some(home), false));
+        // Windows compares paths without case, with either slash, and without a trailing one.
+        for loc in [
+            r"c:\users\X\appdata\local\programs\HUB",
+            r"C:/Users/x/AppData/Local/Programs/Hub/",
+            r"\\?\C:\Users\x\AppData\Local\Programs\Hub",
+        ] {
+            assert!(
+                records_version(exe, Some(exe), Some(Path::new(loc)), false),
+                "{loc}"
+            );
+        }
+        // A cargo build or another copy (no installed exe, or another path).
+        assert!(!records_version(exe, None, Some(home), false));
+        assert!(!records_version(
+            exe,
+            Some(Path::new(r"D:\other\hub.exe")),
+            Some(home),
+            false
+        ));
+        // No entry: nothing to record into.
+        assert!(!records_version(exe, Some(exe), None, false));
+        // A scratch run, which must never write this PC's real entry.
+        assert!(!records_version(exe, Some(exe), Some(home), true));
+    }
+
+    #[test]
+    fn a_portable_hub_does_not_write_the_installed_hubs_entry() {
+        // The portable `hub.exe` updates itself (it is not a cargo build), but the entry's
+        // InstallLocation is the setup's folder, which is not where this copy lives.
+        let portable = Path::new(r"D:\tools\hub.exe");
+        let setup = Path::new(r"C:\Users\x\AppData\Local\Programs\Hub");
+        assert!(!records_version(
+            portable,
+            Some(portable),
+            Some(setup),
+            false
+        ));
+        // A sibling folder that only starts the same is not the same folder either.
+        let exe = Path::new(r"C:\Users\x\AppData\Local\Programs\Hub2\hub.exe");
+        assert!(!records_version(exe, Some(exe), Some(setup), false));
+        let called = Cell::new(false);
+        record_after_swap(portable, Some(portable), Some(setup), &|_| None, &|| {
+            called.set(true)
+        });
+        assert!(!called.get());
+    }
+
+    #[test]
+    fn the_hub_data_variable_stops_the_recording() {
+        let exe = Path::new(r"C:\Users\x\AppData\Local\Programs\Hub\hub.exe");
+        let home = Path::new(r"C:\Users\x\AppData\Local\Programs\Hub");
+        let calls = Cell::new(0);
+        let record = || calls.set(calls.get() + 1);
+        // No variable: recorded. The variable set (to anything): not.
+        record_after_swap(exe, Some(exe), Some(home), &|_| None, &record);
+        assert_eq!(calls.get(), 1);
+        let seen = Cell::new(false);
+        let env = |name: &str| {
+            seen.set(seen.get() || name == "HUB_DATA");
+            (name == "HUB_DATA").then(|| std::ffi::OsString::from(r"C:\scratch"))
+        };
+        record_after_swap(exe, Some(exe), Some(home), &env, &record);
+        assert!(seen.get(), "HUB_DATA is the variable asked for");
+        assert_eq!(calls.get(), 1, "a sandboxed run records nothing");
+        // Another variable does not stop it.
+        record_after_swap(
+            exe,
+            Some(exe),
+            Some(home),
+            &|n| (n == "OTHER").then(|| "x".into()),
+            &record,
+        );
+        assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn the_after_step_runs_once_for_a_swap_and_never_for_a_deferral_or_a_failure() {
+        let (fake, dir, exe, offer) = world("after", b"new hub");
+        let st = stage(&offer, &exe, &fake).unwrap();
+        let calls = Cell::new(0);
+        let after = |s: &Staged| {
+            assert_eq!(s.version, offer.version);
+            calls.set(calls.get() + 1)
+        };
+        assert_eq!(apply_with(&st, true, &after), Apply::Deferred);
+        assert_eq!(calls.get(), 0);
+        // A failed swap (a folder in the way of the retired copy).
+        let in_the_way = swap::retired(&exe);
+        std::fs::create_dir_all(in_the_way.join("x")).unwrap();
+        assert!(matches!(apply_with(&st, false, &after), Apply::Failed(_)));
+        assert_eq!(calls.get(), 0);
+        std::fs::remove_dir_all(&in_the_way).unwrap();
+        let st = stage(&offer, &exe, &fake).unwrap();
+        assert_eq!(apply_with(&st, false, &after), Apply::Swapped);
+        assert_eq!(calls.get(), 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_quit_swaps_the_same_way_and_defers_while_an_install_runs() {
+        let (fake, dir, exe, offer) = world("quit", b"new hub");
+        let st = stage(&offer, &exe, &fake).unwrap();
+        assert_eq!(apply_on_quit(&st, true), Apply::Deferred);
+        assert_eq!(read(&exe), b"old hub");
+        assert_eq!(apply_on_quit(&st, false), Apply::Swapped);
+        assert_eq!(read(&exe), b"new hub");
+        assert_eq!(read(&swap::retired(&exe)), b"old hub");
+        assert!(!downloaded(&exe).exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_swap_that_fails_after_the_exe_was_moved_aside_puts_it_back() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (fake, dir, exe, offer) = world("putback", b"new hub");
+        let st = stage(&offer, &exe, &fake).unwrap();
+        // Hold `.new` open, sharing read and write but not delete. The shared install can still
+        // write the new Hub into it, and moves the old exe aside, but renaming `.new` into place
+        // fails on the sharing violation: the put-back after the first rename is what is tested.
+        let new = swap::staged(&exe);
+        std::fs::write(&new, b"").unwrap();
+        let hold = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1 | 2)
+            .open(&new)
+            .unwrap();
+        let r = apply_when_idle(&st, false);
+        drop(hold);
+        assert!(matches!(r, Apply::Failed(_)), "{r:?}");
+        // The new Hub reached `.new` (the failure is the rename, after the exe was moved aside).
+        assert_eq!(read(&new), b"new hub");
+        assert_eq!(read(&exe), b"old hub", "the old exe is back in its place");
+        assert!(!swap::retired(&exe).exists(), "and not left aside");
+        assert!(!downloaded(&exe).exists(), "the spent download is gone");
         let _ = std::fs::remove_dir_all(dir);
     }
 

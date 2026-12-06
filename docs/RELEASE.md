@@ -21,8 +21,12 @@ updates itself from it). `v0.1.0` to `v0.1.3` are published from it, each with t
   `tools/write-hub-txt.ps1`, checks every hash, and creates the release on a pushed `v*` tag (or on
   a manual run with publish=true); a manual run with publish=false builds and checks only. It has
   run for every release so far.
-- Only an installed copy (folder not named release, debug or deps) updates itself, and only it
-  may write the Run key.
+- Only an installed copy updates itself, and only it may write the Run key. A copy is taken for a
+  cargo build, and does not, when it sits in cargo's output layout (`<profile>`, `deps`,
+  `examples`, `build/<package>/<hash>/out`) under a target folder that holds cargo's own
+  `CACHEDIR.TAG` (toolkit `a86a6d1`): a folder merely named `release` or `debug` is installed.
+  The portable `hub.exe` therefore updates itself, but does not write the installer's uninstall
+  entry: that is written only when the swapped exe's folder is the entry's `InstallLocation`.
 - The installer is `packaging/windows/hub.iss` (Inno, per user, `%LOCALAPPDATA%\Programs\Hub`,
   AppId `{A3D5E8C1-7B42-4F96-8E1D-5C0B2F7A9D64}`, start at login as a task), built by the release
   workflow; `tools/build-installer.ps1` builds the same file by hand. The owner ran the installer and

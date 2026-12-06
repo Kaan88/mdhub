@@ -458,3 +458,13 @@ every download under Hub's releases path, the trial manifest variable, `relaunch
 because it needs progress, per-file cache, rollback copies and setup installers that `install`
 (whole body in memory, no rollback) does not give; those primitives are where the shared lock
 will land. Would change: a shared stage-only call, or an `install` with progress and rollback.
+
+## D-049 The installed-apps version is recorded only where it is true (2026-12-06)
+Refines D-048 after review. `record_version` after a self-update now needs all of: the swapped exe
+is the one running and installed; its folder is the uninstall entry's `InstallLocation` (read from
+the registry, compared as Windows compares paths), so the portable `hub.exe` never writes the
+installer's entry; `HUB_DATA` is not set. And only "Restart now" records: `apply_on_quit` swaps
+the same way but writes nothing, because a quit can come from the uninstaller (`hub --quit`) and
+`reg add /f` would recreate the key Inno is deleting. The cost is that a swap on quit leaves
+Settings' version stale until the next update through Restart now. Would change: Hub telling the
+quit of an uninstall from an ordinary quit, or recording at the next start.

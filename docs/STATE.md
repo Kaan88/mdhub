@@ -67,7 +67,7 @@ Current checkout only; `git log` is the history.
 ## Windows verification
 
 - `cargo fmt --all --check`, workspace clippy and `test-hooks` clippy passed with warnings
-  denied. Release workspace tests: 219 Hub + 211 core + 2 sample tests passed, 4 existing
+  denied. Release workspace tests: 219 Hub + 216 core + 2 sample tests passed, 4 existing
   ignores. The self-update tests (size check, no `.new` from `stage`, leftovers removed, a failed
   swap leaves no `.new`) failed against targeted scratch reverts. One run of `detect`'s
   `a_record_whose_exe_vanished_falls_through` failed once in the first full run and passed in
@@ -115,9 +115,9 @@ memory, focused backdrop and live network were not measured.
 
 - Hub's own update through `updater::install` has run only in a scratch (fake github, a copy of
   the exe), never on the owner's installed Hub; `record_version` was not run against a real
-  entry (the owner's shows 0.1.0), only its guard is tested. The shared install lock and
+  entry (the owner's shows 0.1.0), only its guards (running installed exe, entry's
+  `InstallLocation`, `HUB_DATA`, not on quit: D-049) are tested. The shared install lock and
   crash-safe swap (CS19, CS20) are not in `a86a6d1`; they reach Hub with a later pin bump.
-
 - No owner approval of the final UI in a real window. Real install/update/rollback, focused
   Mica/Acrylic, native tray/balloon usability and Explorer restarts were not exercised by
   this merge. Physical monitor changes and mixed DPI have not been tested on hardware.
