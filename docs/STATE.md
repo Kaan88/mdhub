@@ -11,7 +11,7 @@ Current checkout only; `git log` is the history.
 - Ten compiled-in apps: mdedit, mdview, Sprawl, Inbound, Purge, mdmail, Claude Switch, Sözlük,
   Claude Workers and mdcap (D-035, D-042, D-046, D-050, D-053). `NO_SAMPLE` in
   `crates/hub-core/tests/samples.rs` lists the apps awaiting a checked-in release sample.
-  mdcap gets an install offer when its public latest release carries `hub.txt`.
+  mdcap v0.1.0 (a beta, published 2026-12-10) carries `hub.txt`; its sample is checked in.
 - Hub reads each app's latest release on GitHub; mdedit and mdview have the legacy fallback
   (D-003). Hub verifies the download before placing or running it. No other servers or accounts.
 - `hub-core` owns manifest, detection, transport, installation, rollback and persistent state.

@@ -9,7 +9,7 @@ use hub_core::manifest::{parse, write};
 const SAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/samples/");
 
 /// Catalog apps awaiting a release sample. Remove an id when its sample is added.
-const NO_SAMPLE: &[&str] = &["mdmail", "claude-switch", "claude-workers", "mdcap"];
+const NO_SAMPLE: &[&str] = &["mdmail", "claude-switch", "claude-workers"];
 
 #[test]
 fn every_catalog_apps_sample_parses_and_round_trips() {
