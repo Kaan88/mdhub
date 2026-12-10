@@ -516,3 +516,14 @@ hidden top-level windows. The public `v0.1.0` release will supply the sample man
 icon is `assets/apps/mdcap.png`, with an indigo fallback and the shared `view` glyph. The default
 window grows by one row to 860×816 logical px to keep the details pane visible. Would change:
 a change to the install location, process names or installer shutdown behavior.
+
+## D-054 mdcap's installer owns its shutdown (2026-12-10)
+
+Refines D-010 and D-029 and replaces the close behavior for mdcap in D-053. Hub's `WM_CLOSE`
+can destroy hidden winit helper windows during export or end a recording that targets an mdcap
+window. Replace `setup_closes_app` with an explicit close policy. The existing paths are
+`WaitForExit` and `AskThenSetup`. Only mdcap uses `SetupOnly`, which leaves shutdown to
+`mdcap.exe --quit --wait` in Setup. “Close and update” still confirms the action and runs Setup.
+Exit code 7 is the busy response, shown as “Setup could not close mdcap” with the code, and the
+verified installer is kept for retry. File placement and rollback refuse while a `SetupOnly` app
+is running without sending a close request. Would change: a different cooperative shutdown contract.

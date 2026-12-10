@@ -2,6 +2,17 @@
 //! Scope, by the owner: mdedit, mdview, Sprawl, Inbound, Purge, mdmail, Claude Switch, Sözlük,
 //! Claude Workers, mdcap.
 
+/// How Hub handles a running app before installing an update.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClosePolicy {
+    /// Ask the app's top-level windows to close and require it to exit.
+    WaitForExit,
+    /// Ask the windows to close, then let Setup handle any processes that remain (D-029).
+    AskThenSetup,
+    /// Leave shutdown entirely to Setup. The specified exit code means it could not close the app.
+    SetupOnly { busy_exit_code: u32 },
+}
+
 pub struct CatalogApp {
     /// Lower-case id; the `app:` of its hub.txt.
     pub id: &'static str,
@@ -19,13 +30,9 @@ pub struct CatalogApp {
     pub machine_folder: Option<&'static str>,
     /// Inno `AppId` uninstall subkeys (`{GUID}_is1`, `Sprawl_is1`).
     pub uninstall_keys: &'static [&'static str],
-    /// Executables (relative) that must be gone before an install, besides `exe`.
+    /// Additional executables (relative) to check for before an install.
     pub wait: &'static [&'static str],
-    /// The app's own setup stops the running app (Inno `CloseApplications`, or a stop script), as
-    /// double-clicking it would. Hub asks its top-level windows to close (including hidden ones),
-    /// then runs setup even if an app process is still open (D-029). Only meaningful for a
-    /// setup install; a `files` install has no installer to do it and stays strict.
-    pub setup_closes_app: bool,
+    pub close: ClosePolicy,
     /// The format-1/2 manifest file of the release that mdedit and mdview publish; a stopgap
     /// until their release carries hub.txt. None for apps that have no such file.
     pub legacy_manifest: Option<&'static str>,
@@ -46,7 +53,7 @@ pub const CATALOG: [CatalogApp; 10] = [
         machine_folder: None,
         uninstall_keys: &["{C58A9AB1-8337-4056-9953-04E92C05F414}_is1"],
         wait: &["mdedit-ai.exe", "mdview-engine.exe"],
-        setup_closes_app: false,
+        close: ClosePolicy::WaitForExit,
         legacy_manifest: Some("mdedit-update-2.txt"),
         tile: [0x2f, 0x6f, 0xd6],
         glyph: "edit",
@@ -62,7 +69,7 @@ pub const CATALOG: [CatalogApp; 10] = [
         machine_folder: None,
         uninstall_keys: &["{B7E2F4A9-3D1C-4C58-A6E0-91D5C8F27B34}_is1"],
         wait: &["mdview-engine.exe"],
-        setup_closes_app: false,
+        close: ClosePolicy::WaitForExit,
         legacy_manifest: Some("mdview-update.txt"),
         tile: [0x1d, 0x7d, 0x6b],
         glyph: "view",
@@ -78,7 +85,7 @@ pub const CATALOG: [CatalogApp; 10] = [
         machine_folder: Some("Sprawl"),
         uninstall_keys: &["Sprawl_is1"],
         wait: &[],
-        setup_closes_app: true,
+        close: ClosePolicy::AskThenSetup,
         legacy_manifest: None,
         tile: [0xc0, 0x6a, 0x1a],
         glyph: "folder",
@@ -99,7 +106,7 @@ pub const CATALOG: [CatalogApp; 10] = [
             "app\\DownloadManager.NativeHost.exe",
             "app\\DownloadManager.Server.exe",
         ],
-        setup_closes_app: true,
+        close: ClosePolicy::AskThenSetup,
         legacy_manifest: None,
         tile: [0x1d, 0x8a, 0x9e],
         glyph: "download",
@@ -117,7 +124,7 @@ pub const CATALOG: [CatalogApp; 10] = [
         // The engine is a windowless child of the window; the broker is an elevated helper with
         // no window. Neither can be asked to close, so the setup closes them (D-029, D-030).
         wait: &["purge-engine.exe", "purge-broker.exe"],
-        setup_closes_app: true,
+        close: ClosePolicy::AskThenSetup,
         legacy_manifest: None,
         tile: [0x25, 0x63, 0xeb],
         glyph: "delete",
@@ -133,7 +140,7 @@ pub const CATALOG: [CatalogApp; 10] = [
         machine_folder: None,
         uninstall_keys: &["{ACE04D99-4564-4E70-9A43-FE47A6A0E3B5}_is1"],
         wait: &["mdmail.exe", "barbican.exe"],
-        setup_closes_app: true,
+        close: ClosePolicy::AskThenSetup,
         legacy_manifest: None,
         tile: [0xa4, 0x51, 0x39],
         glyph: "globe",
@@ -150,7 +157,7 @@ pub const CATALOG: [CatalogApp; 10] = [
         uninstall_keys: &["{4F2C369B-84AF-4A46-AE8B-D22103025F78}_is1"],
         wait: &[],
         // Let Switch confirm quitting with live terminal tabs; Setup must not close it (D-035).
-        setup_closes_app: false,
+        close: ClosePolicy::WaitForExit,
         legacy_manifest: None,
         tile: [0xd9, 0x77, 0x57],
         glyph: "code",
@@ -168,7 +175,7 @@ pub const CATALOG: [CatalogApp; 10] = [
         machine_folder: None,
         uninstall_keys: &["{4FB1F2BC-2BEF-4862-B431-0EE595F96973}_is1"],
         wait: &["sozluk.exe"],
-        setup_closes_app: true,
+        close: ClosePolicy::AskThenSetup,
         legacy_manifest: None,
         tile: [0xc6, 0x28, 0x28],
         glyph: "view",
@@ -185,7 +192,7 @@ pub const CATALOG: [CatalogApp; 10] = [
         uninstall_keys: &["{a95ad41d-45dc-4d47-a6bc-67ba26bd9cd9}_is1"],
         wait: &["claude-workers.exe"],
         // Inno closes the desktop exe. The bridge runs under Node.js outside the install folder.
-        setup_closes_app: true,
+        close: ClosePolicy::AskThenSetup,
         legacy_manifest: None,
         tile: [0x35, 0x70, 0x73],
         glyph: "code",
@@ -202,7 +209,7 @@ pub const CATALOG: [CatalogApp; 10] = [
         uninstall_keys: &["{F4461865-8F2D-44DD-9603-B7F0EB28112D}_is1"],
         wait: &["mdcap.exe", "mdcap-app.exe"],
         // Setup asks the tray resident to quit and refuses while it is busy.
-        setup_closes_app: true,
+        close: ClosePolicy::SetupOnly { busy_exit_code: 7 },
         legacy_manifest: None,
         tile: [0x6a, 0x3b, 0xd8],
         glyph: "view",
@@ -235,10 +242,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_apps_whose_own_setup_stops_them_are_flagged() {
+    fn only_the_apps_whose_own_setup_can_finish_shutdown_use_the_brief_wait() {
         let flagged: Vec<&str> = CATALOG
             .iter()
-            .filter(|a| a.setup_closes_app)
+            .filter(|a| a.close == ClosePolicy::AskThenSetup)
             .map(|a| a.id)
             .collect();
         assert_eq!(
@@ -250,7 +257,6 @@ mod tests {
                 "mdmail",
                 "sozluk",
                 "claude-workers",
-                "mdcap",
             ]
         );
     }
@@ -282,7 +288,7 @@ mod tests {
             ["{4F2C369B-84AF-4A46-AE8B-D22103025F78}_is1"]
         );
         assert!(app.wait.is_empty());
-        assert!(!app.setup_closes_app);
+        assert_eq!(app.close, ClosePolicy::WaitForExit);
         assert_eq!(app.legacy_manifest, None);
         assert_eq!(
             app.latest_url("hub.txt"),
@@ -328,7 +334,7 @@ mod tests {
             ["{a95ad41d-45dc-4d47-a6bc-67ba26bd9cd9}_is1"]
         );
         assert_eq!(app.wait, ["claude-workers.exe"]);
-        assert!(app.setup_closes_app);
+        assert_eq!(app.close, ClosePolicy::AskThenSetup);
         assert_eq!(app.legacy_manifest, None);
         assert_eq!(
             app.latest_url("hub.txt"),
@@ -354,11 +360,22 @@ mod tests {
             ["{F4461865-8F2D-44DD-9603-B7F0EB28112D}_is1"]
         );
         assert_eq!(app.wait, ["mdcap.exe", "mdcap-app.exe"]);
+        assert_eq!(app.close, ClosePolicy::SetupOnly { busy_exit_code: 7 });
         assert_eq!(app.legacy_manifest, None);
         assert_eq!(
             app.latest_url("hub.txt"),
             "https://github.com/Kaan88/mdcap/releases/latest/download/hub.txt"
         );
+    }
+
+    #[test]
+    fn only_mdcap_leaves_shutdown_entirely_to_setup() {
+        let ids: Vec<_> = CATALOG
+            .iter()
+            .filter(|app| matches!(app.close, ClosePolicy::SetupOnly { .. }))
+            .map(|app| app.id)
+            .collect();
+        assert_eq!(ids, ["mdcap"]);
     }
 
     #[test]

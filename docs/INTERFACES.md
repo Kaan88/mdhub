@@ -82,7 +82,7 @@ Fixed already (do not change signatures without saying so in your report): `cata
 - `pub fn age_label(last: Option<u64>, now: u64) -> String` ("Checked 4 minutes ago").
 
 ## install.rs
-- `pub enum Progress { Downloading{file:String, done:u64, total:u64}, Verifying(String), Waiting(String), Placing, Finished }`
+- `pub enum Progress { Downloading{file:String, done:u64, total:u64}, Verifying(String), Waiting(String), SetupCloses(String), Placing, Finished }`
 - `pub struct Opts { pub cancel: Arc<AtomicBool>, pub elevate: Elevation /* real or test */ , .. }`
 - `pub fn install(app: &CatalogApp, m: &HubManifest, cur: Option<&Installed>, store: &Store, t: &dyn Transport, opts: &Opts, progress: &mut dyn FnMut(Progress)) -> Result<Installed, InstallError>`.
   Kinds: **Files** (download every file to `cache_dir` as `.part`, check size and SHA-256 BEFORE
@@ -90,12 +90,15 @@ Fixed already (do not change signatures without saying so in your report): `cata
   retired files in `rollback_dir`), **Setup** (download, verify, run with `silent` args,
   `scope: Machine` through `ShellExecuteExW` `runas` and wait for the process, read the exit
   code; 0 = success, else error with the code; then re-detect and write installed.ini), Zip is
-  refused ("not supported"). Before placing: if the app's exes are running, ask their windows to
-  close (`WM_CLOSE` to top-level windows of those processes, including hidden ones), wait up to 30 s, else
-  `InstallError::Running`; NEVER `TerminateProcess`. Every failure leaves the old version in
-  place and deletes the bad download. A hash or size mismatch is `InstallError::Mismatch{..}` with
-  expected and received.
+  refused ("not supported"). `CatalogApp::close` controls pre-install shutdown. `WaitForExit`
+  sends `WM_CLOSE` to the matching top-level windows, including hidden ones, and waits up to
+  30 s. `AskThenSetup` waits up to three seconds for Setup and then runs it even if a process
+  remains. `SetupOnly` runs Setup without asking any windows to close and maps the catalogued busy
+  exit code to `InstallError::SetupCouldNotClose`, retaining the verified installer for a retry.
+  A hash or size mismatch is `InstallError::Mismatch{..}` with expected and received.
 - `pub fn rollback(app, store) -> Result<..>` for Files installs (put the retired files back).
+  Files installs and rollback return `InstallError::Running` if a `SetupOnly` app is still open,
+  without asking its windows to close.
 - `pub fn launch(app: &CatalogApp, inst: &Installed) -> std::io::Result<()>`: CreateProcess
   detached, working dir = install folder, `app.launch_args`, nothing waited on.
 - Test hooks: the installers in tests are small programs/scripts the test builds; nothing in

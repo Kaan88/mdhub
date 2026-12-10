@@ -68,10 +68,10 @@ Current checkout only; `git log` is the history.
   release. Notes fetches at most one asset per attempt (64 KiB, 10 s) and caches by app/version.
 - The D-033 backdrop is Off by default. Mica and Acrylic affect focused Windows 11 chrome
   only; the content stays opaque. Backdrop demos use a stand-in, not the Windows compositor.
-- Purge's per-machine Inno release has `hub.txt` and two helpers in the wait list. mdmail
-  is per-user. Claude Switch's setup does not close its terminal sessions. App-close consent
-  covers one install; rollback of an open app is refused (D-025/D-026). Claude Workers' Inno
-  setup bundles and registers the Claude Code bridge. The app is uninstalled through Windows.
+- Purge's per-machine Inno release has `hub.txt` and two helpers in the wait list. mdmail is per-user.
+  Hub requires Claude Switch to exit before starting Setup. Consent covers one install, and rollback
+  of an open app is refused (D-025/D-026). Claude Workers' Inno setup bundles and registers its
+  Claude Code bridge and is uninstalled through Windows. Only mdcap leaves shutdown to Setup (D-054).
 
 ## Windows verification
 

@@ -26,16 +26,17 @@ Ten `CatalogApp` entries (mdedit, mdview, Sprawl, Inbound, Purge, mdmail, Claude
 Sözlük, Claude Workers, mdcap):
 id, name, blurb, repository under `Kaan88`, exe (relative; Inbound's
 is `app\DownloadManager.Host.exe`), launch args (`--open` for Inbound), folder under
-`%LOCALAPPDATA%\Programs`, machine folder (Sprawl, Purge), Inno uninstall keys, `wait` (executables that
-checked before an install), `setup_closes_app` (Sprawl, Inbound, Purge, mdmail, Sözlük, Claude Workers,
-mdcap, D-029), the legacy manifest file name (mdedit, mdview), tile colour and glyph.
+`%LOCALAPPDATA%\Programs`, machine folder (Sprawl, Purge), Inno uninstall keys, `wait` (executables
+checked before an install), `close` (the policy for a running app), the legacy manifest file name
+(mdedit, mdview), tile colour and glyph.
 `latest_url(file)` and `url_allowed(url)` (a manifest may name only
 `https://github.com/Kaan88/<repo>/releases/download/...`). Adding an app is an entry and a
 release of Hub. Claude Switch is per-user and has no installed helper exes or legacy manifest.
 Its installer does not close the app: the live programs in its terminal tabs end at quit, so
 Hub uses the normal wait-for-exit path (D-035). Claude Workers follows the per-user setup path.
 Hub launches `claude-workers.exe` and leaves bridge installation and registration to Inno (D-050).
-mdcap's per-user setup stops the tray resident with `mdcap.exe --quit --wait` (D-053).
+mdcap uses `SetupOnly`. Its per-user setup stops the tray resident with `mdcap.exe --quit --wait`
+and returns `7` when busy (D-053, D-054).
 
 ## model.rs
 The types the others share: `Installed {folder, exe, version, source, kind}` with `Source`
@@ -102,12 +103,14 @@ is placed; staged beside the targets; `mdshared_app::selfupdate::swap_in`; the r
 in `rollback_dir` with a note. **Setup**: downloaded, verified, run with the manifest's silent
 arguments (a user scope as a plain process, a machine scope through `ShellExecuteExW` `runas`),
 waited on, the exit code read (0 is success), then re-detected and recorded. **Zip** is refused.
-Before placing, running programs (`wait` and the exe) are asked to close with `WM_CLOSE` through
-a `Closer` (a test supplies one), waiting up to 30 s, else `InstallError::Running`; never
-`TerminateProcess`. Every failure leaves the old version and deletes the bad download; `Cancel`
-is an `AtomicBool` read between files. `InstallError`: Unsupported, Invalid, Cancelled, Download,
-Mismatch (expected and received), Running, Io, Setup (with the exit code), NoRollback. `rollback` puts a Files install's retired
-files back. `launch` starts the exe detached, in its folder, with `launch_args`. Tests use small
+For `WaitForExit`, a `Closer` sends `WM_CLOSE` to matching top-level windows (including hidden
+ones) and requires the processes to exit within 30 s. `AskThenSetup` uses a three-second wait
+for Setup and lets the installer continue if processes remain. `SetupOnly` runs Setup directly
+and maps its busy code to `InstallError::SetupCouldNotClose`. Files installs and rollback refuse
+to proceed while a `SetupOnly` app is running and send no close request. Hub never terminates
+an app process. The verified installer is retained on `SetupCouldNotClose`. `Cancel` is an
+`AtomicBool` read between files. `rollback` puts a Files install's retired files back.
+`launch` starts the exe detached, in its folder, with `launch_args`. Tests use small
 programs the test builds and a `SetupRunner`, never a real installer.
 
 ## bins/hub: vm.rs, view.rs, grid.rs, panes.rs, ui.rs

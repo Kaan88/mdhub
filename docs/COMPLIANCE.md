@@ -26,8 +26,8 @@ not in yours.
    the catalog names (section 5), and its `DisplayVersion` is right after every install and update.
 5. Its **silent install works**: exit code 0 on success, no window, no prompt (section 4).
 6. If it runs in the tray or in the background (no window), **its installer stops it itself**
-   (Inno `CloseApplications=yes` or a stop script). Hub never ends a process. Tell the owner so the
-   catalog flag `setup_closes_app` is set (Hub).
+   (Inno `CloseApplications=yes` or a stop script). Hub never ends a process. Tell the owner how
+   shutdown works and if it must be left entirely to Setup so Hub can set the catalog's `close` policy.
 7. It has an entry in **Hub's catalog** (Hub; section 7).
 8. Its own updater **stands down** when Hub manages it (not built yet: section 6).
 
@@ -138,12 +138,14 @@ a retry). Then Hub looks for the install again and records it.
   `scope: user`, and Hub needs no administrator rights.
 - **`scope: machine`** (Sprawl and Purge, in `Program Files`): Hub starts the installer elevated, so Windows
   shows its consent prompt on every update. Hub itself is never elevated.
-- Hub posts `WM_CLOSE` to matching top-level windows, including hidden tray windows. It never
-  ends a process. For an app flagged `setup_closes_app`, Hub can repeat the request once a
-  second, waits up to three seconds and runs Setup even if a process is still running (D-029).
-  Setup handles any remaining shutdown and can refuse if the app is busy.
-  Hub reports a nonzero exit code. When a process was still running after the wait, the error
-  says Setup could not close the app and suggests quitting it from the tray before retrying.
+- `WaitForExit` asks matching top-level windows to close with `WM_CLOSE`, including hidden
+  windows, and requires the processes to exit before running Setup. `AskThenSetup` sends the
+  same request and waits up to three seconds, then lets Setup handle any remaining processes
+  (D-029). A nonzero exit after that handoff is reported as “Setup could not close” with the code.
+- `SetupOnly` runs the verified installer directly. Hub sends no `WM_CLOSE` to the app or its
+  helpers and gives Setup sole responsibility for a cooperative shutdown (D-054). Hub keeps the
+  verified installer on the catalogued busy exit code and reports “Setup could not close” with the
+  code and the suggestion to quit from the tray and try again. mdcap uses exit code `7` for this.
 - **Silent means silent**: no dialog, no `pause`, no browser, no "Start now?" page. Use
   `skipifsilent` for an optional launch after installation. A silent update can restore a tray
   resident that was running when Setup began. An installer that ignores its silent arguments
@@ -155,8 +157,9 @@ a retry). Then Hub looks for the install again and records it.
 **Update of a `files` app** (mdedit, mdview): Hub downloads every file, verifies size and SHA-256
 **before anything is placed**, then stages each next to its target and swaps them all or none
 (`mdshared_app::selfupdate::swap_in`); the old files are kept for roll back. The app must be
-closed first: Hub asks its windows to close (a `close` request in the sister protocol is planned),
-and refuses to continue while any of its `wait` exes still runs.
+closed first. Hub asks its windows to close and refuses to continue while a listed exe still runs.
+For a catalog entry using `SetupOnly`, file placement and rollback require the app to be closed
+manually if it is running.
 
 ## 5. How Hub finds an app and its version
 
@@ -189,7 +192,8 @@ so. Sprawl and Inbound's own updaters also exist; leave them as they are.
 Only the owner decides which apps are in the catalog (`crates/hub-core/src/catalog.rs`); it is a
 compiled list, not a download, and a new app arrives with a Hub release. An entry has: `id`, `name`,
 `blurb`, `repo` (under `Kaan88`), `exe`, `launch_args`, `folder` (under `Programs`),
-`machine_folder`, `uninstall_keys`, `wait`, `setup_closes_app`, `legacy_manifest` (only for apps
+`machine_folder`, `uninstall_keys`, `wait`, `close` (`WaitForExit`, `AskThenSetup`, or `SetupOnly`
+with the installer's busy exit code, see section 4), `legacy_manifest` (only for apps
 that publish an older format Hub reads meanwhile), and a tile colour and glyph used only if the
 app's own icon (`assets/apps/<id>.png`, 128 px) is missing. Never in the catalog: anything private,
 and anything whose licence forbids sharing.
@@ -217,8 +221,8 @@ and anything whose licence forbids sharing.
 - A one-item `-FilesJson` list read as nothing under Windows PowerShell 5.1.
 - A release workflow that builds with `--locked` fails if `Cargo.lock` was not updated after a
   version bump.
-- Tray or background apps need an installer that handles shutdown. They may have hidden top-level
-  windows that receive Hub's `WM_CLOSE` (section 4).
+- Tray or background apps need an installer that handles shutdown. Hidden top-level windows
+  can receive `WM_CLOSE` under the policies that ask windows to close (section 4).
 - `DisplayVersion` left stale by an app's own updater made Hub think an old version was installed.
 - Files uploaded to a **draft** release are invisible to Hub until it is published.
 
