@@ -1,8 +1,9 @@
 # What an app must do to work with Hub
 
 **Read this first if you are an agent (or a person) working in another repository** (mdedit, mdview,
-Sprawl, Inbound, Purge, mdmail, Claude Switch, Sözlük, Claude Workers, or a later app) and the task says "for Hub", "hub.txt", "make it work with the
-launcher". This is the contract. It is kept true: if the code in `crates/hub-core` disagrees with
+Sprawl, Inbound, Purge, mdmail, Claude Switch, Sözlük, Claude Workers, mdcap, or a later app)
+and the task says "for Hub", "hub.txt", or "make it work with the launcher". This is the contract.
+It is kept true: if the code in `crates/hub-core` disagrees with
 this file, the code is right and this file is a bug, so say so in your pull request.
 
 Hub (`Kaan88/mdhub`) is a tray launcher and updater. It shows the owner's apps, finds what is
@@ -68,14 +69,13 @@ windows-x86_64.setup.silent: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 windows-x86_64.setup.scope: machine
 ```
 
-Examples for every catalog app that has a release to take them from: `tools/samples/<app>/hub.txt`
-(Purge's is its v0.1.0 release's own `hub.txt`; mdmail (was Barbican), Claude Switch and Claude Workers have no checked-in sample; Sözlük's is its v0.3.0 `hub.txt`).
-`crates/hub-core/tests/samples.rs` checks that each one parses, and that apps without samples are the ones it names.
+Release examples live in `tools/samples/<app>/hub.txt`, including Purge v0.1.0 and Sözlük v0.3.0.
+`crates/hub-core/tests/samples.rs` checks that each sample parses and lists the apps awaiting a sample.
 
 | Key | Rule |
 |---|---|
 | `hub: 1` | First meaningful line. Any other number is refused. |
-| `app` | The catalog id (`mdedit`, `mdview`, `sprawl`, `inbound`, `purge`, `mdmail`, `claude-switch`, `sozluk`, `claude-workers`). Must match. |
+| `app` | The catalog id (`mdedit`, `mdview`, `sprawl`, `inbound`, `purge`, `mdmail`, `claude-switch`, `sozluk`, `claude-workers`, `mdcap`). Must match. |
 | `version` | `X.Y.Z` or `X.Y.Z-pre`. Hub compares versions SemVer-style. |
 | `date` | `YYYY-MM-DD`, the release day. |
 | `notes` | One line, at most 1024 **bytes**, no control characters. |
@@ -138,15 +138,16 @@ a retry). Then Hub looks for the install again and records it.
   `scope: user`, and Hub needs no administrator rights.
 - **`scope: machine`** (Sprawl and Purge, in `Program Files`): Hub starts the installer elevated, so Windows
   shows its consent prompt on every update. Hub itself is never elevated.
-- **The app must not be a blocker.** Hub asks the app's visible windows to close (`WM_CLOSE`),
-  waits a few seconds, and never ends a process. An app with **no window** (tray or background
-  processes) cannot be asked, so **its installer must stop it**: Inno `CloseApplications=yes`, or a
-  stop script in `PrepareToInstall` (Inbound). Hub then runs the setup anyway for apps flagged
-  `setup_closes_app` in its catalog (decision D-029) and reports the exit code if the installer
-  could not close it.
-- **Silent means silent**: no dialog, no `pause`, no browser, no "Start now?" page (use
-  `skipifsilent` on `[Run]` entries that open the app). An installer that ignores its silent
-  arguments cannot be updated by Hub; the app then shows "Open the release page".
+- Hub posts `WM_CLOSE` to matching top-level windows, including hidden tray windows. It never
+  ends a process. For an app flagged `setup_closes_app`, Hub can repeat the request once a
+  second, waits up to three seconds and runs Setup even if a process is still running (D-029).
+  Setup handles any remaining shutdown and can refuse if the app is busy.
+  Hub reports a nonzero exit code. When a process was still running after the wait, the error
+  says Setup could not close the app and suggests quitting it from the tray before retrying.
+- **Silent means silent**: no dialog, no `pause`, no browser, no "Start now?" page. Use
+  `skipifsilent` for an optional launch after installation. A silent update can restore a tray
+  resident that was running when Setup began. An installer that ignores its silent arguments
+  cannot be updated by Hub; the app then shows "Open the release page".
 - An installer that installs **into another folder** than the previous one confuses detection; keep
   `DefaultDirName` and `AppId` stable across versions. Inno installs an older version over a newer
   one without complaint (roll back relies on it).
@@ -216,7 +217,8 @@ and anything whose licence forbids sharing.
 - A one-item `-FilesJson` list read as nothing under Windows PowerShell 5.1.
 - A release workflow that builds with `--locked` fails if `Cargo.lock` was not updated after a
   version bump.
-- A tray or background app has no window: asking it to close does nothing. The installer must stop it.
+- Tray or background apps need an installer that handles shutdown. They may have hidden top-level
+  windows that receive Hub's `WM_CLOSE` (section 4).
 - `DisplayVersion` left stale by an app's own updater made Hub think an old version was installed.
 - Files uploaded to a **draft** release are invisible to Hub until it is published.
 

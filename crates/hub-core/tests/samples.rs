@@ -8,9 +8,8 @@ use hub_core::manifest::{parse, write};
 
 const SAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/samples/");
 
-/// Catalog apps with no release to take a sample from (D-031, D-035, D-050). The test below fails if
-/// an app listed here gains a sample.
-const NO_SAMPLE: [&str; 3] = ["mdmail", "claude-switch", "claude-workers"];
+/// Catalog apps awaiting a release sample. Remove an id when its sample is added.
+const NO_SAMPLE: &[&str] = &["mdmail", "claude-switch", "claude-workers", "mdcap"];
 
 #[test]
 fn every_catalog_apps_sample_parses_and_round_trips() {
@@ -36,7 +35,7 @@ fn every_catalog_apps_sample_parses_and_round_trips() {
 /// behind.
 #[test]
 fn every_app_with_no_sample_is_a_catalog_app() {
-    for id in NO_SAMPLE {
+    for &id in NO_SAMPLE {
         assert!(
             CATALOG.iter().any(|a| a.id == id),
             "{id} is in NO_SAMPLE but is not in the catalog"

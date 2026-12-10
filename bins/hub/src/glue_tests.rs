@@ -373,12 +373,12 @@ fn the_filter_selection_and_escape() {
         fx.cmd(Cmd::FilterChar(c));
     }
     let names: Vec<&str> = fx.vm().apps.iter().map(|a| a.name).collect();
-    assert_eq!(names, ["mdedit", "mdview", "mdmail"]);
+    assert_eq!(names, ["mdedit", "mdview", "mdmail", "mdcap"]);
     assert_eq!(fx.vm().sel, 0);
     fx.cmd(Cmd::FilterChar('v'));
     assert_eq!(fx.vm().apps.len(), 1);
     fx.cmd(Cmd::FilterBack);
-    assert_eq!(fx.vm().apps.len(), 3);
+    assert_eq!(fx.vm().apps.len(), names.len());
     // Nothing matches: an empty list, and Enter does nothing.
     fx.cmd(Cmd::FilterChar('z'));
     assert!(fx.vm().apps.is_empty());

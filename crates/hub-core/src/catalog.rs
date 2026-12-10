@@ -1,6 +1,6 @@
 //! The apps Hub knows: compiled in. Adding one is a new entry and a release of Hub.
 //! Scope, by the owner: mdedit, mdview, Sprawl, Inbound, Purge, mdmail, Claude Switch, Sözlük,
-//! Claude Workers.
+//! Claude Workers, mdcap.
 
 pub struct CatalogApp {
     /// Lower-case id; the `app:` of its hub.txt.
@@ -22,8 +22,8 @@ pub struct CatalogApp {
     /// Executables (relative) that must be gone before an install, besides `exe`.
     pub wait: &'static [&'static str],
     /// The app's own setup stops the running app (Inno `CloseApplications`, or a stop script), as
-    /// double-clicking it would. For such an app Hub asks visible windows to close, then goes on
-    /// and runs the setup instead of refusing with "still open" (D-029). Only meaningful for a
+    /// double-clicking it would. Hub asks its top-level windows to close (including hidden ones),
+    /// then runs setup even if an app process is still open (D-029). Only meaningful for a
     /// setup install; a `files` install has no installer to do it and stays strict.
     pub setup_closes_app: bool,
     /// The format-1/2 manifest file of the release that mdedit and mdview publish; a stopgap
@@ -34,7 +34,7 @@ pub struct CatalogApp {
     pub glyph: &'static str,
 }
 
-pub const CATALOG: [CatalogApp; 9] = [
+pub const CATALOG: [CatalogApp; 10] = [
     CatalogApp {
         id: "mdedit",
         name: "mdedit",
@@ -190,6 +190,23 @@ pub const CATALOG: [CatalogApp; 9] = [
         tile: [0x35, 0x70, 0x73],
         glyph: "code",
     },
+    CatalogApp {
+        id: "mdcap",
+        name: "mdcap",
+        blurb: "Screenshots and screen recordings for Windows 11",
+        repo: "mdcap",
+        exe: "mdcap.exe",
+        launch_args: &[],
+        folder: "mdcap",
+        machine_folder: None,
+        uninstall_keys: &["{F4461865-8F2D-44DD-9603-B7F0EB28112D}_is1"],
+        wait: &["mdcap.exe", "mdcap-app.exe"],
+        // Setup asks the tray resident to quit and refuses while it is busy.
+        setup_closes_app: true,
+        legacy_manifest: None,
+        tile: [0x6a, 0x3b, 0xd8],
+        glyph: "view",
+    },
 ];
 
 pub fn find(id: &str) -> Option<&'static CatalogApp> {
@@ -232,7 +249,8 @@ mod tests {
                 "purge",
                 "mdmail",
                 "sozluk",
-                "claude-workers"
+                "claude-workers",
+                "mdcap",
             ]
         );
     }
@@ -322,6 +340,25 @@ mod tests {
         assert!(!app.url_allowed(
             "https://github.com/Kaan88/claude-switch/releases/download/v0.3.1/claude-workers-setup-0.3.1.exe"
         ));
+    }
+
+    #[test]
+    fn mdcap_matches_its_per_user_setup() {
+        let app = find("mdcap").unwrap();
+        assert_eq!(app.exe, "mdcap.exe");
+        assert!(app.launch_args.is_empty());
+        assert_eq!(app.folder, "mdcap");
+        assert_eq!(app.machine_folder, None);
+        assert_eq!(
+            app.uninstall_keys,
+            ["{F4461865-8F2D-44DD-9603-B7F0EB28112D}_is1"]
+        );
+        assert_eq!(app.wait, ["mdcap.exe", "mdcap-app.exe"]);
+        assert_eq!(app.legacy_manifest, None);
+        assert_eq!(
+            app.latest_url("hub.txt"),
+            "https://github.com/Kaan88/mdcap/releases/latest/download/hub.txt"
+        );
     }
 
     #[test]

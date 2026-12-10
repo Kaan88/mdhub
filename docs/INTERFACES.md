@@ -91,7 +91,7 @@ Fixed already (do not change signatures without saying so in your report): `cata
   `scope: Machine` through `ShellExecuteExW` `runas` and wait for the process, read the exit
   code; 0 = success, else error with the code; then re-detect and write installed.ini), Zip is
   refused ("not supported"). Before placing: if the app's exes are running, ask their windows to
-  close (`WM_CLOSE` to visible top-level windows of those processes), wait up to 30 s, else
+  close (`WM_CLOSE` to top-level windows of those processes, including hidden ones), wait up to 30 s, else
   `InstallError::Running`; NEVER `TerminateProcess`. Every failure leaves the old version in
   place and deletes the bad download. A hash or size mismatch is `InstallError::Mismatch{..}` with
   expected and received.

@@ -365,7 +365,7 @@ manifest beside the setup and the bare exe. The Windows MSVC build embeds the ic
 updater of its own, so there is nothing to stand down.
 
 Closing the app ends live Claude Code programs in its embedded terminal tabs. After the owner
-accepts Hub's "Close and update", Hub posts `WM_CLOSE` to visible windows and will not run Setup
+accepts Hub's "Close and update", Hub posts `WM_CLOSE` to top-level windows and will not run Setup
 until the app exits. The app asks before quitting with live programs. If close-to-tray hides
 the window instead (or it is already hidden), use the tray's Quit command and confirm there.
 Declining the app's prompt leaves it running. If it stays open past Hub's 30-second wait,
@@ -388,6 +388,25 @@ SHA-256 and tag-specific URL. Until that release is available, Hub shows “No r
 
 Setup bundles and registers the workers MCP bridge. It can install Node.js and Claude Code
 if those prerequisites are missing. Use Windows Installed apps to run the Inno uninstaller.
+
+## mdcap (`Kaan88/mdcap`)
+
+Hub reads `hub.txt` from the public latest release. The first release is planned as `v0.1.0`,
+called a beta in its notes. Publish it as a regular GitHub release so `releases/latest` can find it.
+
+| Item | Value |
+|---|---|
+| kind and scope | `setup`, `user` (Inno Setup, `%LOCALAPPDATA%\Programs\mdcap`) |
+| exe | `mdcap.exe` (launching it again opens the tray menu) |
+| uninstall | `{F4461865-8F2D-44DD-9603-B7F0EB28112D}_is1` |
+| wait | `mdcap.exe`, `mdcap-app.exe` |
+| `setup_closes_app` | true (Setup runs `mdcap.exe --quit --wait`) |
+
+Setup refuses with exit code 7 during capture, recording or recovery and never force-closes
+the app. A silent update restarts the tray resident only if it was running when Setup began.
+Hub can post `WM_CLOSE` before Setup begins, including to hidden top-level windows, so mdcap
+needs to handle that message without interrupting active work or preventing Setup from detecting
+that the resident was running.
 
 ## Days
 

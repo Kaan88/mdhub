@@ -4,13 +4,14 @@ Current checkout only; `git log` is the history.
 
 ## Release and scope
 
-- Latest Hub release: **v0.1.8**; this checkout is **v0.1.9**, `Kaan88/mdhub`. Its Windows installer, `hub.exe`,
-  `hub-update.txt` and `hub.txt` are published from the tag.
+- Latest local Hub release tag: **v0.1.9**, `Kaan88/mdhub`. This checkout still builds as **v0.1.9**
+  and has draft notes for **v0.1.10**. The Windows installer, `hub.exe`, `hub-update.txt` and
+  `hub.txt` are published from the release tag.
   The owner previously verified an installed copy and the v0.1.0 → v0.1.1 self-update.
-- Nine compiled-in apps: mdedit, mdview, Sprawl, Inbound, Purge, mdmail, Claude Switch, Sözlük
-  and Claude Workers (D-035, D-042, D-046, D-050). mdmail, Claude Switch and Claude Workers have
-  no checked-in release sample. Claude Workers gets an install offer when its public latest
-  release carries `hub.txt`.
+- Ten compiled-in apps: mdedit, mdview, Sprawl, Inbound, Purge, mdmail, Claude Switch, Sözlük,
+  Claude Workers and mdcap (D-035, D-042, D-046, D-050, D-053). `NO_SAMPLE` in
+  `crates/hub-core/tests/samples.rs` lists the apps awaiting a checked-in release sample.
+  mdcap gets an install offer when its public latest release carries `hub.txt`.
 - Hub reads each app's latest release on GitHub; mdedit and mdview have the legacy fallback
   (D-003). Hub verifies the download before placing or running it. No other servers or accounts.
 - `hub-core` owns manifest, detection, transport, installation, rollback and persistent state.
@@ -34,7 +35,7 @@ Current checkout only; `git log` is the history.
   progress animate; list/grid and notes content crossfade; row menus, the settings card and
   the interval dropdown enter and exit. The loop wakes only for a pending deadline, reduced
   motion snaps, and shots use settled endpoints. Tested motion goes idle after settling.
-- **Window placement (D-037, D-050):** default 860×764 logical px, minimum 520×360. Close-to-tray and
+- **Window placement (D-037, D-053):** default 860×816 logical px, minimum 520×360. Close-to-tray and
   quit save the normal position, logical client size and maximized state. Restore uses the
   current work areas; an inaccessible saved position falls back to a centered default.
   `--size` and demos bypass saved placement. The caption shows Restore when maximized.
@@ -73,6 +74,12 @@ Current checkout only; `git log` is the history.
   setup bundles and registers the Claude Code bridge. The app is uninstalled through Windows.
 
 ## Windows verification
+
+- mdcap (D-053): fmt, both CI Clippy commands and 451 release tests passed, with four existing
+  ignores. Both 512-shot renders matched byte for byte. Reviewed the mdcap list and grids in both
+  themes. First-frame medians went from 141.4 to 229.6 ms, then from 130.9 to 143.2 ms in a repeat
+  of seven interleaved scratch launches. Both builds exceeded 100 ms. Private memory medians were
+  13.6 and 14.0 MiB. Each build had five 0 ms open-to-exit CPU samples and two about 16 ms.
 
 - D-052 (pin `7804f59` and the toolkit pieces): fmt, workspace clippy with warnings denied, and
   release tests passed: 229 Hub + 219 core + 2 sample, the existing ignores. One self-update test
@@ -139,5 +146,4 @@ Current checkout only; `git log` is the history.
 
 1. Keep first-frame, open/idle memory and CPU checks; watch the exe size shared adds.
 2. Get owner review of the polished window and a real tray/backdrop pass outside agent tests.
-3. Verify published release manifests and add samples as mdmail, Claude Switch and Claude Workers ship them.
-   Sözlük's repository is public (D-044), so Hub reads its releases.
+3. Verify published release manifests and add samples for the apps listed in `NO_SAMPLE` as they ship them.

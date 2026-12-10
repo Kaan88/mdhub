@@ -3,7 +3,7 @@
 How each part is built, one section per part, written from reading the code. First screen:
 
 ```
-                      catalog (9 apps, compiled in)
+                      catalog (10 apps, compiled in)
                          |
  transport ----> check ----> manifest (hub.txt)         state (Hub's own files)
    (bytes)    what is new?    parse / from_legacy        installed.ini, settings.ini,
@@ -22,18 +22,20 @@ window draws a `Vm` and returns what a pointer can hit; `glue.rs` is the only pl
 them, so every behaviour is tested without a window.
 
 ## catalog.rs
-Nine `CatalogApp` entries (mdedit, mdview, Sprawl, Inbound, Purge, mdmail, Claude Switch,
-Sözlük, Claude Workers):
+Ten `CatalogApp` entries (mdedit, mdview, Sprawl, Inbound, Purge, mdmail, Claude Switch,
+Sözlük, Claude Workers, mdcap):
 id, name, blurb, repository under `Kaan88`, exe (relative; Inbound's
 is `app\DownloadManager.Host.exe`), launch args (`--open` for Inbound), folder under
 `%LOCALAPPDATA%\Programs`, machine folder (Sprawl, Purge), Inno uninstall keys, `wait` (executables that
-must be gone before an install), `setup_closes_app` (Sprawl, Inbound, Purge, mdmail, Sözlük, Claude Workers; D-029), the legacy manifest file name (mdedit, mdview), tile colour and
-glyph. `latest_url(file)` and `url_allowed(url)` (a manifest may name only
+checked before an install), `setup_closes_app` (Sprawl, Inbound, Purge, mdmail, Sözlük, Claude Workers,
+mdcap, D-029), the legacy manifest file name (mdedit, mdview), tile colour and glyph.
+`latest_url(file)` and `url_allowed(url)` (a manifest may name only
 `https://github.com/Kaan88/<repo>/releases/download/...`). Adding an app is an entry and a
 release of Hub. Claude Switch is per-user and has no installed helper exes or legacy manifest.
 Its installer does not close the app: the live programs in its terminal tabs end at quit, so
 Hub uses the normal wait-for-exit path (D-035). Claude Workers follows the per-user setup path.
 Hub launches `claude-workers.exe` and leaves bridge installation and registration to Inno (D-050).
+mdcap's per-user setup stops the tray resident with `mdcap.exe --quit --wait` (D-053).
 
 ## model.rs
 The types the others share: `Installed {folder, exe, version, source, kind}` with `Source`
