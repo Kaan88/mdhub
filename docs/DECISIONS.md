@@ -566,3 +566,14 @@ between Purge and Sprawl. The choice is saved as `sort = <column>:<asc|desc>` in
 and the selected app stays selected. Grids have no heads, so they follow the list's choice.
 Rejected: a Settings choice (the owner meant the heads). Would change: the owner wanting sort
 controls on the grids, or another default group.
+
+## D-058 mdcap's icon is its own logo, and v0.1.10's files are rebuilt in place (2026-12-12)
+mdcap replaced its icon with the owner's logo (its `packaging/logo/mdcap-128.png`, 2026-12-11)
+after D-053 copied the old one, so Hub showed the old icon. `assets/apps/mdcap.png` is now that
+file, and the fallback tile is the logo's teal `#1c788d`, replacing D-053's indigo. The owner
+asked for the published v0.1.10's files to be replaced rather than a new release, setting aside
+`docs/RELEASE.md`'s "a release is not replaced" this once: the release workflow is run by hand for
+0.1.10 on `main` with publish=false, and its four files replace the release's together, so
+`hub-update.txt`'s hash keeps matching `hub.exe`. A copy that already has 0.1.10 keeps the old
+icon until the next version. The tag `v0.1.10` still names the commit before the icon. Would
+change: nothing; the next release goes back to a new version for every change.
