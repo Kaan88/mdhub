@@ -3,7 +3,7 @@
 How each part is built, one section per part, written from reading the code. First screen:
 
 ```
-                      catalog (10 apps, compiled in)
+                      catalog (11 apps, compiled in)
                          |
  transport ----> check ----> manifest (hub.txt)         state (Hub's own files)
    (bytes)    what is new?    parse / from_legacy        installed.ini, settings.ini,
@@ -22,11 +22,11 @@ window draws a `Vm` and returns what a pointer can hit; `glue.rs` is the only pl
 them, so every behaviour is tested without a window.
 
 ## catalog.rs
-Ten `CatalogApp` entries (mdedit, mdview, Sprawl, Inbound, Purge, mdmail, Claude Switch,
-Sözlük, Claude Workers, mdcap):
+Eleven `CatalogApp` entries (mdedit, mdview, Sprawl, Inbound, Purge, mdmail, Claude Switch,
+Sözlük, Claude Workers, mdcap, mdfan):
 id, name, blurb, repository under `Kaan88`, exe (relative; Inbound's
 is `app\DownloadManager.Host.exe`), launch args (`--open` for Inbound), folder under
-`%LOCALAPPDATA%\Programs`, machine folder (Sprawl, Purge), Inno uninstall keys, `wait` (executables
+`%LOCALAPPDATA%\Programs`, machine folder (Sprawl, Purge, mdfan), Inno uninstall keys, `wait` (executables
 checked before an install), `close` (the policy for a running app), the legacy manifest file name
 (mdedit, mdview), tile colour and glyph.
 `latest_url(file)` and `url_allowed(url)` (a manifest may name only
@@ -37,6 +37,10 @@ Hub uses the normal wait-for-exit path (D-035). Claude Workers follows the per-u
 Hub launches `claude-workers.exe` and leaves bridge installation and registration to Inno (D-050).
 mdcap uses `SetupOnly`. Its per-user setup stops the tray resident with `mdcap.exe --quit --wait`
 and returns `7` when busy (D-053, D-054).
+mdfan also uses `SetupOnly` and exit code `7` for a shutdown refusal (D-055). Its machine-wide
+setup owns shutdown of the elevated engine and window, then starts the engine again. Hub opens
+and checks for `mdfan.exe` as its window, and its manifest names only that exe in `wait`.
+The details pane uses the catalog's machine folder until a manifest or detected install is available.
 
 ## model.rs
 The types the others share: `Installed {folder, exe, version, source, kind}` with `Source`

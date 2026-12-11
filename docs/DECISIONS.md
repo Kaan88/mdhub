@@ -527,3 +527,17 @@ window. Replace `setup_closes_app` with an explicit close policy. The existing p
 Exit code 7 is the busy response, shown as “Setup could not close mdcap” with the code, and the
 verified installer is kept for retry. File placement and rollback refuse while a `SetupOnly` app
 is running without sending a close request. Would change: a different cooperative shutdown contract.
+
+## D-055 mdfan is the eleventh catalog app (2026-12-11)
+
+Extends D-053's catalog scope and applies D-054's existing `SetupOnly` policy. The owner adds
+`Kaan88/mdfan`, with a machine-wide Inno setup under `Program Files\mdfan` and uninstall key
+`{F5D2FACA-CB5A-4FD8-ADC5-22D9113A56CD}_is1`. The window `mdfan.exe` is the only launch and wait
+target. The installer stops the elevated engine before replacement and restarts it after the
+install. It uses Inno's Restart Manager for the window. Hub sends neither process a close
+message. If `PrepareToInstall` cannot stop the engine, Inno returns `7`, which the existing
+policy reports as “Setup could not close mdfan” and keeps the verified installer for retry.
+The catalog blurb and release notes list PawnIO and the only supported motherboard, MSI MPG Z790
+Carbon WiFi. Setup enforces the PawnIO prerequisite. The 128 px icon comes from the app's
+`assets/logo/mdfan.ico`. The default window grows one row to 860×868 logical px to show the
+details with all eleven apps. Would change: a revised installer contract or support for more boards.

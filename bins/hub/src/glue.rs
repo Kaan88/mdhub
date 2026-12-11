@@ -427,7 +427,7 @@ pub fn download_bytes(m: &HubManifest) -> u64 {
 fn details_of(slot: &Slot) -> Vec<(String, String)> {
     let app = slot.app;
     let mut d: Vec<(String, String)> = Vec::new();
-    let mut machine = false;
+    let mut machine = app.machine_folder.is_some();
     if let Latest::Found(m) = &slot.latest
         && let Some(e) = entry_of(m)
     {

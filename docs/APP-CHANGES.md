@@ -11,8 +11,8 @@ What Hub needs from every catalog app, whatever its row says:
 4. Its own updater stands down when Hub manages it (section "Standing down" below).
 5. Mdedit and mdview only: a `close` request, so Hub can ask a running window to close.
 
-`tools/samples/<app>/hub.txt` is what each app's latest release would carry; the sizes and SHA-256
-are real figures for those releases, and `hub-core`'s `manifest::parse` reads each sample.
+`tools/samples/<app>/hub.txt` shows what each app's latest release carries, and `hub-core`'s
+`manifest::parse` reads each sample. mdfan's provisional sample comes from a local installer build.
 
 ## Shared pieces (do once)
 
@@ -406,6 +406,37 @@ Setup refuses with exit code 7 during capture, recording or recovery and never f
 the app. A silent update restarts the tray resident only if it was running when Setup began.
 Hub leaves shutdown to Setup, including during updates that the user confirms with “Close and
 update.” The failed update shows the busy exit code and keeps the installer for another attempt.
+
+## mdfan (`Kaan88/mdfan`)
+
+mdfan controls fans on Windows. The only supported motherboard in v0.1.0 is the MSI MPG Z790
+Carbon WiFi. It requires the [PawnIO driver](https://pawnio.eu). Hub carries these limits in the
+catalog description and the one-line release notes. Setup checks for PawnIO and refuses to proceed
+if it is missing. It tells the user where to get PawnIO and offers to open the site.
+
+| Item | Value |
+|---|---|
+| kind and scope | `setup`, `machine` (admin Inno Setup, `Program Files\mdfan`, with Windows' UAC prompt) |
+| exe and wait | `mdfan.exe` (the unelevated window) |
+| uninstall | `{F5D2FACA-CB5A-4FD8-ADC5-22D9113A56CD}_is1` |
+| setup and silent args | `mdfan-setup-<version>.exe`, `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` |
+| close policy | `SetupOnly`, busy exit code `7` (Inno `PrepareToInstall` refusal) |
+
+Setup stops the elevated `mdfan-engine.exe` before replacement, uses Inno Restart Manager for
+the window, and registers the engine's elevated logon task and starts the engine after installation.
+Hub opens only the window. The engine and the `fanctl-poc.exe` recovery CLI are outside Hub's wait list.
+
+The release workflow uses a copy of `tools/write-hub-txt.ps1` to publish `hub.txt` with the setup.
+Hub shows “No release information” until a public release marked latest carries it.
+**Before merging this catalog entry, refresh `tools/samples/mdfan/hub.txt` from the published
+v0.1.0 release.** The provisional sample uses the real size and SHA-256 of the locally built
+`installer/dist/mdfan-setup-0.1.0.exe`. The date and notes also come from sample generation.
+The local `mdfan.exe` has no version resource. Verify the release executable against
+`COMPLIANCE.md` section 5. Hub can read `DisplayVersion` from the Inno uninstall entry meanwhile.
+
+**Standing down:** mdfan's updater contract uses `%LOCALAPPDATA%\Hub\managed\mdfan`. Hub's
+part of the contract (writing the marker when it installs or adopts the app) is still proposed
+in D-007. Until Hub writes the marker, the app only stands down if the marker already exists.
 
 ## Days
 

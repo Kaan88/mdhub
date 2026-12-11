@@ -1,6 +1,6 @@
 //! The apps Hub knows: compiled in. Adding one is a new entry and a release of Hub.
 //! Scope, by the owner: mdedit, mdview, Sprawl, Inbound, Purge, mdmail, Claude Switch, Sözlük,
-//! Claude Workers, mdcap.
+//! Claude Workers, mdcap, mdfan.
 
 /// How Hub handles a running app before installing an update.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,7 +41,7 @@ pub struct CatalogApp {
     pub glyph: &'static str,
 }
 
-pub const CATALOG: [CatalogApp; 10] = [
+pub const CATALOG: [CatalogApp; 11] = [
     CatalogApp {
         id: "mdedit",
         name: "mdedit",
@@ -214,6 +214,23 @@ pub const CATALOG: [CatalogApp; 10] = [
         tile: [0x6a, 0x3b, 0xd8],
         glyph: "view",
     },
+    CatalogApp {
+        id: "mdfan",
+        name: "mdfan",
+        blurb: "PawnIO required · MSI MPG Z790 Carbon WiFi only",
+        repo: "mdfan",
+        exe: "mdfan.exe",
+        launch_args: &[],
+        folder: "mdfan",
+        machine_folder: Some("mdfan"),
+        uninstall_keys: &["{F5D2FACA-CB5A-4FD8-ADC5-22D9113A56CD}_is1"],
+        wait: &["mdfan.exe"],
+        // Setup stops the elevated engine in PrepareToInstall (Inno exit 7 on refusal).
+        close: ClosePolicy::SetupOnly { busy_exit_code: 7 },
+        legacy_manifest: None,
+        tile: [0x10, 0x16, 0x2e],
+        glyph: "gear",
+    },
 ];
 
 pub fn find(id: &str) -> Option<&'static CatalogApp> {
@@ -369,13 +386,32 @@ mod tests {
     }
 
     #[test]
-    fn only_mdcap_leaves_shutdown_entirely_to_setup() {
+    fn mdfan_matches_its_machine_wide_setup() {
+        let app = find("mdfan").unwrap();
+        assert_eq!(app.exe, "mdfan.exe");
+        assert!(app.launch_args.is_empty());
+        assert_eq!(app.machine_folder, Some("mdfan"));
+        assert_eq!(
+            app.uninstall_keys,
+            ["{F5D2FACA-CB5A-4FD8-ADC5-22D9113A56CD}_is1"]
+        );
+        assert_eq!(app.wait, ["mdfan.exe"]);
+        assert_eq!(app.close, ClosePolicy::SetupOnly { busy_exit_code: 7 });
+        assert_eq!(app.legacy_manifest, None);
+        assert_eq!(
+            app.latest_url("hub.txt"),
+            "https://github.com/Kaan88/mdfan/releases/latest/download/hub.txt"
+        );
+    }
+
+    #[test]
+    fn only_mdcap_and_mdfan_leave_shutdown_entirely_to_setup() {
         let ids: Vec<_> = CATALOG
             .iter()
             .filter(|app| matches!(app.close, ClosePolicy::SetupOnly { .. }))
             .map(|app| app.id)
             .collect();
-        assert_eq!(ids, ["mdcap"]);
+        assert_eq!(ids, ["mdcap", "mdfan"]);
     }
 
     #[test]
