@@ -211,7 +211,7 @@ pub const CATALOG: [CatalogApp; 11] = [
         // Setup asks the tray resident to quit and refuses while it is busy.
         close: ClosePolicy::SetupOnly { busy_exit_code: 7 },
         legacy_manifest: None,
-        tile: [0x6a, 0x3b, 0xd8],
+        tile: [0x1c, 0x78, 0x8d],
         glyph: "view",
     },
     CatalogApp {
