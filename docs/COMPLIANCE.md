@@ -1,7 +1,7 @@
 # What an app must do to work with Hub
 
 **Read this first if you are an agent (or a person) working in another repository** (mdedit, mdview,
-Sprawl, Inbound, Purge, mdmail, Claude Switch, Sözlük, Claude Workers, mdcap, or a later app)
+Sprawl, Inbound, Purge, mdmail, Claude Switch, Sözlük, Claude Workers, mdcap, mdfan, or a later app)
 and the task says "for Hub", "hub.txt", or "make it work with the launcher". This is the contract.
 It is kept true: if the code in `crates/hub-core` disagrees with
 this file, the code is right and this file is a bug, so say so in your pull request.
@@ -70,12 +70,13 @@ windows-x86_64.setup.scope: machine
 ```
 
 Release examples live in `tools/samples/<app>/hub.txt`, including Purge v0.1.0, Sözlük v0.3.0 and mdcap v0.1.0.
+The mdfan v0.1.0 sample is provisional (see `APP-CHANGES.md`).
 `crates/hub-core/tests/samples.rs` checks that each sample parses and lists the apps awaiting a sample.
 
 | Key | Rule |
 |---|---|
 | `hub: 1` | First meaningful line. Any other number is refused. |
-| `app` | The catalog id (`mdedit`, `mdview`, `sprawl`, `inbound`, `purge`, `mdmail`, `claude-switch`, `sozluk`, `claude-workers`, `mdcap`). Must match. |
+| `app` | The catalog id (`mdedit`, `mdview`, `sprawl`, `inbound`, `purge`, `mdmail`, `claude-switch`, `sozluk`, `claude-workers`, `mdcap`, `mdfan`). Must match. |
 | `version` | `X.Y.Z` or `X.Y.Z-pre`. Hub compares versions SemVer-style. |
 | `date` | `YYYY-MM-DD`, the release day. |
 | `notes` | One line, at most 1024 **bytes**, no control characters. |
@@ -83,7 +84,7 @@ Release examples live in `tools/samples/<app>/hub.txt`, including Purge v0.1.0, 
 | `P.kind` | `setup` (run the installer) or `files` (place executables). `zip`, `appimage`, `app` are parsed but not installed yet. |
 | `P.exe` | The executable Hub starts, relative to the install folder (`app\Host.exe` is fine). |
 | `P.uninstall` | The uninstall subkey name (`{GUID}_is1`). |
-| `P.wait` | Comma-separated exes (relative) of the app that must be gone before an install. List **every** process of the app, helpers included. At most 8. |
+| `P.wait` | Comma-separated relative paths of the app processes Hub checks before an install, including helpers Hub must wait for. At most 8. `SetupOnly` delegates all setup shutdown to the installer, including any elevated helpers that Setup handles itself. |
 | `P.file`, `P.file2` .. `P.file9` | A file to place (kind `files`): each has `.url`, `.sha256`, `.size`. |
 | `P.setup` | The installer: `.url`, `.sha256`, `.size`, `.silent` (arguments), `.scope` (`user` or `machine`). |
 | `P.min`, `P.updates` | Parsed and ignored today. Do not rely on them. |
@@ -136,7 +137,7 @@ a retry). Then Hub looks for the install again and records it.
 
 - **Per user is preferred** (`PrivilegesRequired=lowest`, `%LOCALAPPDATA%\Programs\<name>`); that is
   `scope: user`, and Hub needs no administrator rights.
-- **`scope: machine`** (Sprawl and Purge, in `Program Files`): Hub starts the installer elevated, so Windows
+- **`scope: machine`** (Sprawl, Purge and mdfan, in `Program Files`): Hub starts the installer elevated, so Windows
   shows its consent prompt on every update. Hub itself is never elevated.
 - `WaitForExit` asks matching top-level windows to close with `WM_CLOSE`, including hidden
   windows, and requires the processes to exit before running Setup. `AskThenSetup` sends the
@@ -145,11 +146,15 @@ a retry). Then Hub looks for the install again and records it.
 - `SetupOnly` runs the verified installer directly. Hub sends no `WM_CLOSE` to the app or its
   helpers and gives Setup sole responsibility for a cooperative shutdown (D-054). Hub keeps the
   verified installer on the catalogued busy exit code and reports “Setup could not close” with the
-  code and the suggestion to quit from the tray and try again. mdcap uses exit code `7` for this.
+  code and the suggestion to quit from the tray and try again. mdcap and mdfan use exit code `7`.
+  mdfan's Setup stops and restarts its elevated engine. Only its window exe appears in `wait`.
 - **Silent means silent**: no dialog, no `pause`, no browser, no "Start now?" page. Use
   `skipifsilent` for an optional launch after installation. A silent update can restore a tray
   resident that was running when Setup began. An installer that ignores its silent arguments
   cannot be updated by Hub; the app then shows "Open the release page".
+- **Prerequisites and hardware limits** can be described in the catalog blurb and release notes.
+  Hub has no manifest fields for checking them. mdfan's Setup refuses to install without PawnIO
+  and can show a prompt on this failure path, including during a silent install.
 - An installer that installs **into another folder** than the previous one confuses detection; keep
   `DefaultDirName` and `AppId` stable across versions. Inno installs an older version over a newer
   one without complaint (roll back relies on it).
@@ -184,8 +189,9 @@ offer until the owner presses **Adopt** (which only records it; nothing of the a
 mdedit and mdview update themselves. If Hub and the app both offer the same update, two installers
 may run. The planned rule (D-007): Hub writes `%LOCALAPPDATA%\Hub\managed\<app id>` (content `hub`)
 when it installs or adopts an app, and the app's updater does nothing, and shows nothing, while that
-file exists. **Neither side is built yet**; do not implement the app side without the owner saying
-so. Sprawl and Inbound's own updaters also exist; leave them as they are.
+file exists. **Hub does not write the marker yet.** mdfan's updater contract uses that path. The
+stand-down check in mdedit and mdview is still proposed. Sprawl and Inbound's own updaters also
+exist; leave them as they are.
 
 ## 7. Adding an app to Hub (done in this repository, by the owner's decision)
 

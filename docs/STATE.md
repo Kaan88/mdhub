@@ -8,10 +8,12 @@ Current checkout only; `git log` is the history.
   and has draft notes for **v0.1.10**. The Windows installer, `hub.exe`, `hub-update.txt` and
   `hub.txt` are published from the release tag.
   The owner previously verified an installed copy and the v0.1.0 → v0.1.1 self-update.
-- Ten compiled-in apps: mdedit, mdview, Sprawl, Inbound, Purge, mdmail, Claude Switch, Sözlük,
-  Claude Workers and mdcap (D-035, D-042, D-046, D-050, D-053). `NO_SAMPLE` in
+- Eleven compiled-in apps: mdedit, mdview, Sprawl, Inbound, Purge, mdmail, Claude Switch, Sözlük,
+  Claude Workers, mdcap and mdfan (D-035, D-042, D-046, D-050, D-053, D-055). `NO_SAMPLE` in
   `crates/hub-core/tests/samples.rs` lists the apps awaiting a checked-in release sample.
   mdcap v0.1.0 (a beta, published 2026-12-10) carries `hub.txt`; its sample is checked in.
+  mdfan v0.1.0 is pending. Its provisional `tools/samples/mdfan/hub.txt` has the local build's
+  size and SHA-256. Refresh it from the published v0.1.0 release before merging the catalog entry.
 - Hub reads each app's latest release on GitHub; mdedit and mdview have the legacy fallback
   (D-003). Hub verifies the download before placing or running it. No other servers or accounts.
 - `hub-core` owns manifest, detection, transport, installation, rollback and persistent state.
@@ -35,7 +37,7 @@ Current checkout only; `git log` is the history.
   progress animate; list/grid and notes content crossfade; row menus, the settings card and
   the interval dropdown enter and exit. The loop wakes only for a pending deadline, reduced
   motion snaps, and shots use settled endpoints. Tested motion goes idle after settling.
-- **Window placement (D-037, D-053):** default 860×816 logical px, minimum 520×360. Close-to-tray and
+- **Window placement (D-037, D-055):** default 860×868 logical px, minimum 520×360. Close-to-tray and
   quit save the normal position, logical client size and maximized state. Restore uses the
   current work areas; an inaccessible saved position falls back to a centered default.
   `--size` and demos bypass saved placement. The caption shows Restore when maximized.
@@ -71,9 +73,18 @@ Current checkout only; `git log` is the history.
 - Purge's per-machine Inno release has `hub.txt` and two helpers in the wait list. mdmail is per-user.
   Hub requires Claude Switch to exit before starting Setup. Consent covers one install, and rollback
   of an open app is refused (D-025/D-026). Claude Workers' Inno setup bundles and registers its
-  Claude Code bridge and is uninstalled through Windows. Only mdcap leaves shutdown to Setup (D-054).
+  Claude Code bridge and is uninstalled through Windows. mdcap and mdfan leave shutdown to Setup
+  (D-054, D-055). mdfan's machine-wide Setup owns the elevated engine. The app requires PawnIO
+  and supports only the MSI MPG Z790 Carbon WiFi in v0.1.0.
 
 ## Windows verification
+
+- mdfan (D-055): fmt and both Clippy checks passed. Workspace tests passed (459 passed, four
+  existing ignores). Reviewed the list and both grids in both themes and sizes. Seven
+  interleaved `--behind` launches per test-hooks build measured a
+  first-frame median of 382.1 → 430.4 ms (both above the 100 ms budget), private memory at open
+  of 13.9 → 14.4 MiB (budget 30 MiB), and 0 ms CPU in every 1.5-second idle sample. The exe grew
+  by 5,632 bytes. Scratch runs did not exercise the real installer, UAC or the fan hardware.
 
 - mdcap (D-053): fmt, both CI Clippy commands and 451 release tests passed, with four existing
   ignores. Both 512-shot renders matched byte for byte. Reviewed the mdcap list and grids in both
@@ -81,33 +92,19 @@ Current checkout only; `git log` is the history.
   of seven interleaved scratch launches. Both builds exceeded 100 ms. Private memory medians were
   13.6 and 14.0 MiB. Each build had five 0 ms open-to-exit CPU samples and two about 16 ms.
 
-- D-052 (pin `7804f59` and the toolkit pieces): fmt, workspace clippy with warnings denied, and
-  release tests passed: 229 Hub + 219 core + 2 sample, the existing ignores. One self-update test
-  checked the old two-rename put-back; with the one-step replace the exe is never moved aside, so
-  it now checks only that the old exe stays (renamed `a_swap_that_fails_leaves_the_old_exe_in_its_place`).
-  `tests/shots.sh` made 500 PNGs; reviewed filter-edit, tip-menu, settings-not-installed, notes and
-  updating in both themes. Seven interleaved `--trace` runs against v0.1.8: first frame median
-  58.1 ms (v0.1.8 57.2), max 91.1 (v0.1.8 113.8, a busy PC); private memory 10.9-11.0 MiB (was
-  10.6-10.7); CPU from open to exit 0 ms in six runs and one 15.6 ms tick in each build; test-hooks
-  exe 5,106,688 bytes (+591,872: the pin, the field, tooltips and rich text). The filter field's
-  pointer, clipboard and edit menu, the tooltips and the track repeat were not driven with real
-  Windows input; their wiring is tested through the shared pieces' models.
+- D-052 (pin `7804f59` and toolkit pieces): fmt, workspace Clippy and 450 release tests passed.
+  Reviewed 500 shots across both themes. First-frame median was 58.1 ms (v0.1.8: 57.2 ms),
+  private memory was 10.9–11.0 MiB (v0.1.8: 10.6–10.7 MiB), and both builds used 0 ms CPU from
+  open to exit in six of seven runs. Filter editing, tooltips and track repeat were tested
+  through the shared models without real Windows input.
 
 - Claude Workers (D-050): 439 workspace tests passed, with four existing ignores. Both new tests
   caught their targeted reverts. The 452-shot suite passed, and the new demo was reviewed in both themes.
   Seven interleaved scratch launches moved the first-frame median from 80.3 to 80.0 ms and
   private memory at open from 10.8 to 11.3 MiB. Both builds used 0 ms CPU in two 2.2 s idle samples.
 
-- `cargo fmt --all --check`, workspace clippy and `test-hooks` clippy passed with warnings
-  denied. Release workspace tests: 219 Hub + 216 core + 2 sample tests passed, 4 existing
-  ignores. The self-update tests (size check, no `.new` from `stage`, leftovers removed, a failed
-  swap leaves no `.new`) failed against targeted scratch reverts. One run of `detect`'s
-  `a_record_whose_exe_vanished_falls_through` failed once in the first full run and passed in
-  every run after (seven more); the cause was not found.
-- Two renders of 440 PNGs were byte-identical; `shots-check` reported 0 bad. The v0.1.8 and the
-  `a86a6d1` builds render the same 440 PNGs byte for byte. Reviewed the small Install menu, long
-  versions, filter states, close offers and notes focus in both themes. Shots are not owner
-  approval.
+- `a_record_whose_exe_vanished_falls_through` once failed in an earlier full run and passed in
+  seven repeats. The cause was not found.
 - A live `--behind` scratch run (HUB_DATA, fake github root, the exe copied outside the target
   folder) took Hub's own update end to end: check, download, `hub.exe.download` written, Restart
   now, the shared swap (`.old` kept), relaunch with `--restarted`, `.old` cleared by the new
@@ -138,8 +135,8 @@ Current checkout only; `git log` is the history.
   own downloads. Some setup destinations can be reported as unchanged if redetection misses.
 - Whole-body downloads can exceed the idle memory budget while installing. No resume,
   space check, zip installs, in-Hub uninstall, setup rollback or prerelease channel.
-- `.min`, `.uninstall` and `.updates` are parsed but not used. `managed-by` stand-down and
-  the mdedit/mdview close request are still proposals (`APP-CHANGES.md`). The window is
+- `.min`, `.uninstall` and `.updates` are parsed but not used. Hub's managed marker and the
+  mdedit/mdview close request are still proposals (`APP-CHANGES.md`). The window is
   Windows-only; shots can render without a window.
 
 ## Next
