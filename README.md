@@ -1,7 +1,7 @@
 # Hub
 
-A launcher and updater for nine apps: **mdedit**, **mdview**, **Sprawl**, **Inbound**, **Purge**,
-**mdmail**, **Claude Switch**, **Sözlük** and **Claude Workers**. One
+A launcher and updater for ten apps: **mdedit**, **mdview**, **Sprawl**, **Inbound**, **Purge**,
+**mdmail**, **Claude Switch**, **Sözlük**, **Claude Workers** and **mdcap**. One
 window shows which are installed, which has an update, what the update brings, and installs,
 updates, rolls back and opens them. Windows first. Released as v0.1.3 and earlier on
 `Kaan88/mdhub`, each from a pushed tag.

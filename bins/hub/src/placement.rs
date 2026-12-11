@@ -3,7 +3,7 @@
 use hub_core::state::WindowPlacement;
 use mdshared_ui::chrome::{TITLE_H, WIN_BTN_W};
 
-pub const DEFAULT_SIZE: (u32, u32) = (860, 764);
+pub const DEFAULT_SIZE: (u32, u32) = (860, 816);
 pub const MIN_SIZE: (u32, u32) = (520, 360);
 
 struct WorkArea {
@@ -218,7 +218,7 @@ mod tests {
             (i32::MAX, i32::MIN),
         ] {
             assert_eq!(
-                initial(Some((860, 764)), None, &[PRIMARY]),
+                initial(Some(DEFAULT_SIZE), None, &[PRIMARY]),
                 initial(
                     None,
                     Some(WindowPlacement { position, ..SAVED }),
@@ -230,8 +230,8 @@ mod tests {
         assert_eq!(
             initial(None, Some(SAVED), &[PRIMARY]),
             Initial {
-                position: Some((370, 68)),
-                size: (860, 764),
+                position: Some((370, 42)),
+                size: DEFAULT_SIZE,
                 maximized: false
             }
         );

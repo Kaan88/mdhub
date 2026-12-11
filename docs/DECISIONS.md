@@ -504,3 +504,26 @@ a span highlight; a word wider than the column is broken with zero-width spaces 
 has no break-anywhere option). The filter's caret does not blink, so nothing runs at rest. Not
 adopted: the GTK host (no Linux window yet). Would change: a toolkit change that breaks Hub's
 build, tests or shots, or a cost to the budgets that the owner will not take.
+
+## D-053 mdcap is the tenth catalog app (2026-12-10)
+
+Extends D-050. The owner adds `Kaan88/mdcap`, with a per-user Inno setup under
+`%LOCALAPPDATA%\Programs\mdcap` and uninstall key `{F4461865-8F2D-44DD-9603-B7F0EB28112D}_is1`.
+Hub launches the tray resident `mdcap.exe` without arguments. The wait list covers the resident
+and `mdcap-app.exe`. Hub uses `setup_closes_app` (D-029) because Setup runs `mdcap.exe --quit --wait`
+and refuses while a capture, recording or recovery is active. Hub's close request also reaches
+hidden top-level windows. The public `v0.1.0` release will supply the sample manifest. The owner's
+icon is `assets/apps/mdcap.png`, with an indigo fallback and the shared `view` glyph. The default
+window grows by one row to 860×816 logical px to keep the details pane visible. Would change:
+a change to the install location, process names or installer shutdown behavior.
+
+## D-054 mdcap's installer owns its shutdown (2026-12-10)
+
+Refines D-010 and D-029 and replaces the close behavior for mdcap in D-053. Hub's `WM_CLOSE`
+can destroy hidden winit helper windows during export or end a recording that targets an mdcap
+window. Replace `setup_closes_app` with an explicit close policy. The existing paths are
+`WaitForExit` and `AskThenSetup`. Only mdcap uses `SetupOnly`, which leaves shutdown to
+`mdcap.exe --quit --wait` in Setup. “Close and update” still confirms the action and runs Setup.
+Exit code 7 is the busy response, shown as “Setup could not close mdcap” with the code, and the
+verified installer is kept for retry. File placement and rollback refuse while a `SetupOnly` app
+is running without sending a close request. Would change: a different cooperative shutdown contract.
