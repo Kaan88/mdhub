@@ -1014,3 +1014,185 @@ fn an_edit_in_the_filter_field_sets_the_filter_capped_and_without_control_charac
     assert!(fx.eng.set_filter(""));
     assert_eq!(fx.vm().filter, "");
 }
+
+#[test]
+fn the_md_apps_come_first_by_default_then_the_others_in_catalog_order() {
+    let fx = Fx::new("order");
+    let ids: Vec<_> = fx.vm().apps.iter().map(|a| a.id).collect();
+    let catalog: Vec<_> = hub_core::catalog::CATALOG.iter().map(|a| a.id).collect();
+    let (md, rest): (Vec<&str>, Vec<&str>) = catalog.iter().partition(|id| id.starts_with("md"));
+    assert_eq!(ids, [md, rest].concat());
+    assert_eq!(&ids[..3], ["mdedit", "mdview", "mdmail"]);
+    assert_eq!(fx.vm().sort, None);
+}
+
+#[test]
+fn a_head_sorts_up_then_down_then_back_keeping_the_selection_and_is_remembered() {
+    use hub_core::state::{ListSort, SortCol};
+    let mut fx = Fx::new("sort");
+    let ids = |fx: &Fx| fx.vm().apps.iter().map(|a| a.id).collect::<Vec<_>>();
+    let default = ids(&fx);
+    fx.cmd(Cmd::Select(
+        default.iter().position(|id| *id == "sprawl").unwrap(),
+    ));
+    assert_eq!(
+        command(Hit::SortBy(SortCol::App), &fx.vm()),
+        Some(Cmd::SortBy(SortCol::App))
+    );
+    fx.cmd(Cmd::SortBy(SortCol::App));
+    let up = ids(&fx);
+    assert_eq!(
+        up,
+        [
+            "claude-switch",
+            "claude-workers",
+            "inbound",
+            "mdcap",
+            "mdedit",
+            "mdfan",
+            "mdmail",
+            "mdview",
+            "purge",
+            "sozluk",
+            "sprawl"
+        ]
+    );
+    let vm = fx.vm();
+    assert_eq!(
+        vm.apps[vm.sel].id, "sprawl",
+        "the selection stays on its app"
+    );
+    assert_eq!(
+        vm.sort,
+        Some(ListSort {
+            col: SortCol::App,
+            descending: false
+        })
+    );
+    fx.cmd(Cmd::SortBy(SortCol::App));
+    let mut down = up.clone();
+    down.reverse();
+    assert_eq!(ids(&fx), down);
+    fx.restart();
+    assert_eq!(ids(&fx), down, "the next start has it");
+    fx.cmd(Cmd::SortBy(SortCol::App));
+    assert_eq!(
+        ids(&fx),
+        default,
+        "a third click is the default order again"
+    );
+    fx.restart();
+    assert_eq!(fx.vm().sort, None);
+}
+
+#[test]
+fn each_column_sorts_by_its_value_with_empty_cells_last_both_ways() {
+    use crate::glue::sort_apps;
+    use hub_core::state::{ListSort, SortCol};
+    let base = app_vm(&slot(None, Latest::Unknown, Phase::Idle), 0);
+    let mk = |id: &'static str,
+              name: &'static str,
+              inst: Option<&str>,
+              lat: Option<&str>,
+              date: &str,
+              bytes: u64,
+              row: Row| {
+        let mut a = base.clone();
+        a.id = id;
+        a.name = name;
+        a.installed = inst.map(str::to_string);
+        a.latest = lat.map(str::to_string);
+        a.released_on = date.to_string();
+        a.bytes = bytes;
+        a.row = row;
+        a
+    };
+    let apps = vec![
+        mk(
+            "sprawl",
+            "Sprawl",
+            Some("1.9.2"),
+            Some("1.9.2"),
+            "2026-11-20",
+            300,
+            Row::UpToDate,
+        ),
+        mk(
+            "sozluk",
+            "S\u{f6}zl\u{fc}k",
+            None,
+            None,
+            "",
+            0,
+            Row::NotInstalled,
+        ),
+        mk(
+            "purge",
+            "Purge",
+            Some("1.10.0"),
+            Some("1.10.1"),
+            "2026-12-01",
+            100,
+            Row::Update,
+        ),
+        mk(
+            "mdedit",
+            "mdedit",
+            Some("unknown"),
+            Some("2.0.0"),
+            "2026-11-05",
+            200,
+            Row::Failed("x".into()),
+        ),
+    ];
+    let order = |col, descending| {
+        let mut v = apps.clone();
+        sort_apps(&mut v, Some(ListSort { col, descending }));
+        v.iter().map(|a| a.id).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        order(SortCol::App, false),
+        ["mdedit", "purge", "sozluk", "sprawl"]
+    );
+    // 1.10 after 1.9; "unknown" before every version; not installed last both ways.
+    assert_eq!(
+        order(SortCol::Installed, false),
+        ["mdedit", "sprawl", "purge", "sozluk"]
+    );
+    assert_eq!(
+        order(SortCol::Installed, true),
+        ["purge", "sprawl", "mdedit", "sozluk"]
+    );
+    assert_eq!(
+        order(SortCol::Latest, true),
+        ["mdedit", "purge", "sprawl", "sozluk"]
+    );
+    assert_eq!(
+        order(SortCol::Released, true),
+        ["purge", "sprawl", "mdedit", "sozluk"]
+    );
+    assert_eq!(
+        order(SortCol::Released, false),
+        ["mdedit", "sprawl", "purge", "sozluk"]
+    );
+    assert_eq!(
+        order(SortCol::Download, false),
+        ["purge", "mdedit", "sprawl", "sozluk"]
+    );
+    // What wants the owner first: an update, a failure, ..., not installed last.
+    assert_eq!(
+        order(SortCol::Status, false),
+        ["purge", "mdedit", "sprawl", "sozluk"]
+    );
+    assert_eq!(
+        order(SortCol::Status, true),
+        ["sozluk", "sprawl", "mdedit", "purge"]
+    );
+    // No sort: the md apps first, the rest as given.
+    let mut v = apps.clone();
+    sort_apps(&mut v, None);
+    assert_eq!(
+        v.iter().map(|a| a.id).collect::<Vec<_>>(),
+        ["mdedit", "sprawl", "sozluk", "purge"]
+    );
+}

@@ -3,16 +3,16 @@ resolver = "3"
 members = ["crates/hub-core", "bins/hub"]
 
 [workspace.package]
-version = "0.1.9"
+version = "0.1.10"
 edition = "2024"
 publish = false
 
 # The shared crates, moved together (docs/CODE.md).
 [workspace.dependencies]
-mdshared-app = { git = "https://github.com/Kaan88/markdown-shared-rs", rev = "7804f59a1b49dcee0fed4148b13bff1269adcb37" }
-mdshared-text = { git = "https://github.com/Kaan88/markdown-shared-rs", rev = "7804f59a1b49dcee0fed4148b13bff1269adcb37" }
-mdshared-ui = { git = "https://github.com/Kaan88/markdown-shared-rs", rev = "7804f59a1b49dcee0fed4148b13bff1269adcb37" }
-mdshared-fetch = { git = "https://github.com/Kaan88/markdown-shared-rs", rev = "7804f59a1b49dcee0fed4148b13bff1269adcb37" }
+mdshared-app = { git = "https://github.com/Kaan88/markdown-shared-rs", rev = "72704f5ebc93837595fc460d67fc4c925d5330dc" }
+mdshared-text = { git = "https://github.com/Kaan88/markdown-shared-rs", rev = "72704f5ebc93837595fc460d67fc4c925d5330dc" }
+mdshared-ui = { git = "https://github.com/Kaan88/markdown-shared-rs", rev = "72704f5ebc93837595fc460d67fc4c925d5330dc" }
+mdshared-fetch = { git = "https://github.com/Kaan88/markdown-shared-rs", rev = "72704f5ebc93837595fc460d67fc4c925d5330dc" }
 
 [profile.release]
 opt-level = 3

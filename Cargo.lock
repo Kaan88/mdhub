@@ -850,7 +850,7 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "hub"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "bytemuck",
  "hub-core",
@@ -865,7 +865,7 @@ dependencies = [
 
 [[package]]
 name = "hub-core"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "mdshared-app",
  "mdshared-fetch",
@@ -1231,7 +1231,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "mdshared-app"
 version = "0.1.0"
-source = "git+https://github.com/Kaan88/markdown-shared-rs?rev=7804f59a1b49dcee0fed4148b13bff1269adcb37#7804f59a1b49dcee0fed4148b13bff1269adcb37"
+source = "git+https://github.com/Kaan88/markdown-shared-rs?rev=72704f5ebc93837595fc460d67fc4c925d5330dc#72704f5ebc93837595fc460d67fc4c925d5330dc"
 dependencies = [
  "libc",
  "notify",
@@ -1241,7 +1241,7 @@ dependencies = [
 [[package]]
 name = "mdshared-fetch"
 version = "0.1.0"
-source = "git+https://github.com/Kaan88/markdown-shared-rs?rev=7804f59a1b49dcee0fed4148b13bff1269adcb37#7804f59a1b49dcee0fed4148b13bff1269adcb37"
+source = "git+https://github.com/Kaan88/markdown-shared-rs?rev=72704f5ebc93837595fc460d67fc4c925d5330dc#72704f5ebc93837595fc460d67fc4c925d5330dc"
 dependencies = [
  "libc",
  "libloading 0.9.1",
@@ -1251,7 +1251,7 @@ dependencies = [
 [[package]]
 name = "mdshared-text"
 version = "0.1.0"
-source = "git+https://github.com/Kaan88/markdown-shared-rs?rev=7804f59a1b49dcee0fed4148b13bff1269adcb37#7804f59a1b49dcee0fed4148b13bff1269adcb37"
+source = "git+https://github.com/Kaan88/markdown-shared-rs?rev=72704f5ebc93837595fc460d67fc4c925d5330dc#72704f5ebc93837595fc460d67fc4c925d5330dc"
 dependencies = [
  "parley",
  "png",
@@ -1265,7 +1265,7 @@ dependencies = [
 [[package]]
 name = "mdshared-ui"
 version = "0.1.0"
-source = "git+https://github.com/Kaan88/markdown-shared-rs?rev=7804f59a1b49dcee0fed4148b13bff1269adcb37#7804f59a1b49dcee0fed4148b13bff1269adcb37"
+source = "git+https://github.com/Kaan88/markdown-shared-rs?rev=72704f5ebc93837595fc460d67fc4c925d5330dc#72704f5ebc93837595fc460d67fc4c925d5330dc"
 dependencies = [
  "arboard",
  "icu_properties",

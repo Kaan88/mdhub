@@ -8,6 +8,7 @@ use crate::panes;
 use crate::ui::{self, amber, blue, green, red};
 use crate::vm::{Act, AppVm, Hit, Layout, Pointer, View, Vm};
 use hub_core::model::Row;
+use hub_core::state::{ListSort, SortCol};
 use mdshared_ui::anim::Animator;
 use mdshared_ui::chrome::{
     BAR_H, TITLE_H, WIN_BTN_W, WinButton, button_fill_animated, draw_win_button_animated,
@@ -16,6 +17,7 @@ use mdshared_ui::chrome::{
 use mdshared_ui::gfx::{Face, Painter, Rect, Rgb, mix};
 use mdshared_ui::glyph;
 use mdshared_ui::notice::{OfferBarHits, OfferBarState, draw_offer_bar};
+use mdshared_ui::table::{self, Column, HeaderHit, Sort, Table};
 use mdshared_ui::theme::Palette;
 
 pub const STATUS_H: f32 = 26.0;
@@ -98,21 +100,22 @@ impl Cols {
 
 pub fn cols(w: f32) -> Cols {
     let mut c = if w >= COMPACT_W {
+        // Each head's title fits beside the sort mark.
         Cols {
             installed: 92.0,
             latest: 84.0,
-            released: 84.0,
-            size: 90.0,
-            status: 250.0,
+            released: 96.0,
+            size: 98.0,
+            status: 240.0,
             actions: 200.0,
         }
     } else {
         Cols {
-            installed: 78.0,
-            latest: 70.0,
+            installed: 88.0,
+            latest: 76.0,
             released: 0.0,
             size: 0.0,
-            status: 200.0,
+            status: 184.0,
             actions: 178.0,
         }
     };
@@ -714,7 +717,6 @@ fn list(
 ) {
     p.fill(r, pal.page);
     let c = cols(r.w);
-    let px = p.px().max(1.0);
     let starts = c.starts(r.right());
     let body = Rect::new(r.x, r.y + HEAD_H, r.w, (r.h - HEAD_H).max(0.0));
     let old = p.clip(body);
@@ -735,27 +737,70 @@ fn list(
         });
     }
     p.restore(old);
-    // The column heads stay put.
+    // The column heads stay put: the shared table's header over Hub's own columns, each title
+    // a button that sorts by its column.
     let old = p.clip(Rect::new(r.x, r.y, r.w, HEAD_H.min(r.h)));
     let head = Rect::new(r.x, r.y, r.w, HEAD_H);
-    p.fill(head, pal.pane);
-    p.fill(Rect::new(r.x, head.bottom() - px, r.w, px), pal.line);
-    let hy = head.cy();
-    let [ins_x, lat_x, rel_x, size_x, stat_x] = starts;
-    let hd = |p: &mut Painter, x: f32, t: &str| {
-        p.text(Face::Semibold, 12.0, x + 10.0, hy, t, pal.muted, 200.0);
-    };
-    hd(p, r.x + 4.0, "App");
-    if c.installed > 0.0 {
-        hd(p, ins_x, "Installed");
-        hd(p, lat_x, "Latest");
-    }
-    if c.released > 0.0 {
-        hd(p, rel_x, "Released");
-        hd(p, size_x, "Download");
-    }
-    hd(p, stat_x, "Status");
+    let (t, keys) = head_table(r.w, &c, starts, r.x, vm.sort);
+    let hot = keys
+        .iter()
+        .position(|k| matches!(k, Some(col) if vm.pointer.look(Hit::SortBy(*col)).hovered));
+    let pressed = keys
+        .iter()
+        .flatten()
+        .any(|col| vm.pointer.look(Hit::SortBy(*col)).pressed);
+    table::draw_header(p, pal, &t, head, hot.map(HeaderHit::Title), pressed);
     p.restore(old);
+    for (k, key) in keys.iter().enumerate() {
+        if let Some(col) = key
+            && let Some(v) = ui::intersect(t.cell(head, k), r)
+        {
+            lay.hits.push((v, Hit::SortBy(*col)));
+        }
+    }
+}
+
+/// The list's heads as the shared table lays them: the columns `cols` shows at this width, at
+/// the places the rows draw them (`starts`, from the list's left edge `x`), sorted as `sort`
+/// says, and beside each the column it sorts by (none for the buttons' column).
+fn head_table(
+    w: f32,
+    c: &Cols,
+    starts: [f32; 5],
+    x: f32,
+    sort: Option<ListSort>,
+) -> (Table, Vec<Option<SortCol>>) {
+    let id = |col: SortCol| SortCol::ALL.iter().position(|c| *c == col).unwrap_or(0) as u32;
+    let all = [
+        (Some(SortCol::App), "App", starts[0] - x),
+        (Some(SortCol::Installed), "Installed", c.installed),
+        (Some(SortCol::Latest), "Latest", c.latest),
+        (Some(SortCol::Released), "Released", c.released),
+        (Some(SortCol::Download), "Download", c.size),
+        (Some(SortCol::Status), "Status", c.status),
+        (None, "", c.actions),
+    ];
+    let (mut columns, mut keys) = (Vec::new(), Vec::new());
+    for (key, title, width) in all {
+        if width <= 0.0 {
+            continue;
+        }
+        let mut col = Column::new(key.map_or(u32::MAX, id), title, width)
+            .min(0.0)
+            .fixed();
+        if key.is_none() {
+            col = col.unsortable();
+        }
+        columns.push(col);
+        keys.push(key);
+    }
+    let mut t = Table::new(columns);
+    t.layout(w);
+    t.set_sort(sort.map(|s| Sort {
+        column: id(s.col),
+        descending: s.descending,
+    }));
+    (t, keys)
 }
 
 #[allow(clippy::too_many_arguments)]

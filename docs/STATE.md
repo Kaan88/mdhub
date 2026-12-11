@@ -4,16 +4,16 @@ Current checkout only; `git log` is the history.
 
 ## Release and scope
 
-- Latest local Hub release tag: **v0.1.9**, `Kaan88/mdhub`. This checkout still builds as **v0.1.9**
-  and has draft notes for **v0.1.10**. The Windows installer, `hub.exe`, `hub-update.txt` and
-  `hub.txt` are published from the release tag.
+- This checkout is **v0.1.10** (`docs/release-notes/0.1.10.md`), `Kaan88/mdhub`; v0.1.9 is the
+  release before it. The Windows installer, `hub.exe`, `hub-update.txt` and `hub.txt` are
+  published from the release tag.
   The owner previously verified an installed copy and the v0.1.0 → v0.1.1 self-update.
 - Eleven compiled-in apps: mdedit, mdview, Sprawl, Inbound, Purge, mdmail, Claude Switch, Sözlük,
   Claude Workers, mdcap and mdfan (D-035, D-042, D-046, D-050, D-053, D-055). `NO_SAMPLE` in
   `crates/hub-core/tests/samples.rs` lists the apps awaiting a checked-in release sample.
   mdcap v0.1.0 (a beta, published 2026-12-10) carries `hub.txt`; its sample is checked in.
-  mdfan v0.1.0 is pending. Its provisional `tools/samples/mdfan/hub.txt` has the local build's
-  size and SHA-256. Refresh it from the published v0.1.0 release before merging the catalog entry.
+  mdfan has no published release yet (Hub shows "No release information" for it). Its
+  provisional `tools/samples/mdfan/hub.txt` has a local build's size and SHA-256; refresh it then.
 - Hub reads each app's latest release on GitHub; mdedit and mdview have the legacy fallback
   (D-003). Hub verifies the download before placing or running it. No other servers or accounts.
 - `hub-core` owns manifest, detection, transport, installation, rollback and persistent state.
@@ -28,7 +28,9 @@ Current checkout only; `git log` is the history.
   and swaps on Restart now or quit, through the shared `updater::Guarded` session begun at
   launch (D-048, D-052): the installation's lock, one-step replace; a locked installation keeps
   the download and says so. It does not swap at the next start.
-- **Toolkit pieces (D-052):** all four shared crates are pinned at `7804f59`. The filter box is
+- **List order (D-057):** md apps first by default (grids too); a list head sorts by its column,
+  then reverses, then back to the default; saved in `settings.ini`, the selection kept.
+- **Toolkit pieces (D-052, D-056):** all four shared crates are pinned at `72704f5`. The filter box is
   the shared `FramedField` with `FieldInput` (selection, clipboard, undo, edit menu); the row menu
   opens on a right press, the Menu key and Shift+F10; icon-only buttons have tooltips; the notes
   scrollbar is `BarPointer` (a held track repeats); notes text is `richtext::block`; progress bars
@@ -92,16 +94,16 @@ Current checkout only; `git log` is the history.
   of seven interleaved scratch launches. Both builds exceeded 100 ms. Private memory medians were
   13.6 and 14.0 MiB. Each build had five 0 ms open-to-exit CPU samples and two about 16 ms.
 
-- D-052 (pin `7804f59` and toolkit pieces): fmt, workspace Clippy and 450 release tests passed.
-  Reviewed 500 shots across both themes. First-frame median was 58.1 ms (v0.1.8: 57.2 ms),
-  private memory was 10.9–11.0 MiB (v0.1.8: 10.6–10.7 MiB), and both builds used 0 ms CPU from
-  open to exit in six of seven runs. Filter editing, tooltips and track repeat were tested
-  through the shared models without real Windows input.
-
-- Claude Workers (D-050): 439 workspace tests passed, with four existing ignores. Both new tests
-  caught their targeted reverts. The 452-shot suite passed, and the new demo was reviewed in both themes.
-  Seven interleaved scratch launches moved the first-frame median from 80.3 to 80.0 ms and
-  private memory at open from 10.8 to 11.3 MiB. Both builds used 0 ms CPU in two 2.2 s idle samples.
+- D-056 and D-057 (pin `72704f5`, sorting): fmt, both clippy runs with warnings denied, release
+  tests 233 Hub + 221 core + 2 sample passed. The default-order, click-cycle and column-key tests
+  failed with the grouping, and with the accent folding, reverted. `tests/shots.sh` made 512 PNGs;
+  reviewed sort-app, sort-released-desc, hover-sort-head, claude-switch and narrow-columns. Seven
+  interleaved `--trace` runs against v0.1.9 (test hooks): first frame median 68.8 ms (66.6),
+  private memory 10.9-11.1 MiB in both; three 15 s runs each used at most one 15.6 ms clock tick
+  after the window opened, as over 5 s, so nothing runs at rest. Test-hooks exe 5,227,008 bytes
+  (+121,344). The heads were not clicked with a real mouse. v0.1.10 as tagged (with mdcap, mdfan,
+  windows-sys 0.101 and the taller default window), seven runs against v0.1.9: first frame median
+  77.7 ms (68.0), private memory 11.7 MiB (11.0), test-hooks exe 5,243,392 bytes (+137,728).
 
 - `a_record_whose_exe_vanished_falls_through` once failed in an earlier full run and passed in
   seven repeats. The cause was not found.

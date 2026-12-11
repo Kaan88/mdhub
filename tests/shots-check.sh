@@ -21,6 +21,7 @@ for demo in $demos; do
         notes*) vs="list" ;;
         row-menu) vs="list large" ;;
         small-install-menu) vs="small" ;;
+        sort-*|hover-sort-head) vs="list" ;;
         long-versions) vs="large"; ss="$min_size" ;;
         claude-switch|claude-workers|mdcap|mdfan) ss="1280x868 860x868" ;;
     esac

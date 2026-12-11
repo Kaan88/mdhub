@@ -52,6 +52,83 @@ impl ViewMode {
     }
 }
 
+/// A column of the list the apps can be sorted by (a click on its head).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SortCol {
+    App,
+    Installed,
+    Latest,
+    Released,
+    Download,
+    Status,
+}
+
+impl SortCol {
+    pub const ALL: [SortCol; 6] = [
+        SortCol::App,
+        SortCol::Installed,
+        SortCol::Latest,
+        SortCol::Released,
+        SortCol::Download,
+        SortCol::Status,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SortCol::App => "app",
+            SortCol::Installed => "installed",
+            SortCol::Latest => "latest",
+            SortCol::Released => "released",
+            SortCol::Download => "download",
+            SortCol::Status => "status",
+        }
+    }
+}
+
+/// The order the user chose by clicking a column head. No sort (None where it is kept) is the
+/// default order: the apps whose id starts with `md` first, then the others, in catalog order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ListSort {
+    pub col: SortCol,
+    pub descending: bool,
+}
+
+impl ListSort {
+    /// `app:asc`, `status:desc`.
+    pub fn as_string(self) -> String {
+        let dir = if self.descending { "desc" } else { "asc" };
+        format!("{}:{dir}", self.col.as_str())
+    }
+    pub fn parse(s: &str) -> Option<ListSort> {
+        let (col, dir) = s.trim().split_once(':')?;
+        let col = SortCol::ALL
+            .into_iter()
+            .find(|c| c.as_str().eq_ignore_ascii_case(col.trim()))?;
+        let descending = match dir.trim().to_ascii_lowercase().as_str() {
+            "asc" => false,
+            "desc" => true,
+            _ => return None,
+        };
+        Some(ListSort { col, descending })
+    }
+
+    /// What a click on `col`'s head makes of `now`: sorted by it ascending, then descending,
+    /// then back to the default order.
+    pub fn clicked(now: Option<ListSort>, col: SortCol) -> Option<ListSort> {
+        match now {
+            Some(s) if s.col == col && s.descending => None,
+            Some(s) if s.col == col => Some(ListSort {
+                col,
+                descending: true,
+            }),
+            _ => Some(ListSort {
+                col,
+                descending: false,
+            }),
+        }
+    }
+}
+
 pub const DEFAULT_INTERVAL_HOURS: u32 = 6;
 
 #[derive(Clone, Debug)]
@@ -502,6 +579,25 @@ impl Store {
     pub fn set_view(&self, v: ViewMode) {
         self.modify("settings.ini", |ini| {
             ini.set("settings", "view", Some(v.as_str()));
+            true
+        });
+    }
+
+    /// The column the list is sorted by, or None for the default order. Anything that does not
+    /// read as one is the default.
+    pub fn sort(&self) -> Option<ListSort> {
+        self.read_ini("settings.ini")
+            .get("settings", "sort")
+            .and_then(ListSort::parse)
+    }
+
+    pub fn set_sort(&self, sort: Option<ListSort>) {
+        let value = sort.map(ListSort::as_string);
+        self.modify("settings.ini", |ini| {
+            if ini.get("settings", "sort") == value.as_deref() {
+                return false;
+            }
+            ini.set("settings", "sort", value.as_deref());
             true
         });
     }
@@ -1068,6 +1164,81 @@ autostart=Yes
         s.set_notified("");
         assert_eq!(s.notified(), "");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_sort_defaults_to_none_and_round_trips() {
+        let dir = scratch("sort");
+        let s = Store::at(&dir);
+        assert_eq!(s.sort(), None);
+        s.set_interval_hours(3);
+        for col in SortCol::ALL {
+            for descending in [false, true] {
+                let sort = Some(ListSort { col, descending });
+                s.set_sort(sort);
+                assert_eq!(s.sort(), sort);
+            }
+        }
+        s.set_sort(None);
+        assert_eq!(s.sort(), None);
+        assert!(
+            !std::fs::read_to_string(dir.join("settings.ini"))
+                .unwrap()
+                .contains("sort")
+        );
+        // A neighbour is not disturbed.
+        assert_eq!(s.interval_hours(), 3);
+        // Written by hand: any case is read, anything else is the default.
+        for (text, want) in [
+            ("Status : DESC", Some((SortCol::Status, true))),
+            ("app:asc", Some((SortCol::App, false))),
+            ("size:asc", None),
+            ("app", None),
+            ("app:up", None),
+            ("", None),
+        ] {
+            std::fs::write(
+                dir.join("settings.ini"),
+                format!("[settings]\nsort = {text}\n"),
+            )
+            .unwrap();
+            let got = s.sort().map(|x| (x.col, x.descending));
+            assert_eq!(got, want, "{text}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_click_on_a_head_sorts_up_then_down_then_back_to_the_default() {
+        let up = |col| {
+            Some(ListSort {
+                col,
+                descending: false,
+            })
+        };
+        let down = |col| {
+            Some(ListSort {
+                col,
+                descending: true,
+            })
+        };
+        assert_eq!(
+            ListSort::clicked(None, SortCol::Latest),
+            up(SortCol::Latest)
+        );
+        assert_eq!(
+            ListSort::clicked(up(SortCol::Latest), SortCol::Latest),
+            down(SortCol::Latest)
+        );
+        assert_eq!(
+            ListSort::clicked(down(SortCol::Latest), SortCol::Latest),
+            None
+        );
+        // Another column starts it ascending, whichever way the last one went.
+        assert_eq!(
+            ListSort::clicked(down(SortCol::App), SortCol::Status),
+            up(SortCol::Status)
+        );
     }
 
     #[test]

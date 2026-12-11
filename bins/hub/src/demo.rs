@@ -7,6 +7,7 @@ use crate::vm::{
 };
 use hub_core::catalog::{CATALOG, CatalogApp};
 use hub_core::model::{Latest, Row};
+use hub_core::state::{ListSort, SortCol};
 
 pub const NAMES: &[&str] = &[
     "main",
@@ -51,6 +52,9 @@ pub const NAMES: &[&str] = &[
     "tip-settings",
     "tip-menu",
     "tip-check",
+    "sort-app",
+    "sort-released-desc",
+    "hover-sort-head",
     "close-question",
     "close-question-yes",
     "close-question-no",
@@ -278,6 +282,20 @@ fn app(id: &str, row: Row, installed: Option<&str>, latest: Option<&str>, runnin
         } else {
             String::new()
         },
+        // Every demo release is from November; the size's megabytes stand in for its bytes.
+        released_on: if latest.is_some() {
+            format!("2026-11-{:0>2}", date.split(' ').next().unwrap_or("1"))
+        } else {
+            String::new()
+        },
+        bytes: if latest.is_some() {
+            size.split(' ')
+                .next()
+                .and_then(|n| n.parse::<f64>().ok())
+                .map_or(0, |mb| (mb * 1_048_576.0) as u64)
+        } else {
+            0
+        },
         running,
         notes: notes.to_string(),
         details,
@@ -298,8 +316,15 @@ fn vm(apps: Vec<AppVm>, sel: usize, view: View) -> Vm {
     }
 }
 
-/// A demo state by name; None for a name that is not in [`NAMES`].
+/// A demo state by name; None for a name that is not in [`NAMES`]. Its apps are in its sort's
+/// order, as the engine lists them (each state is written in catalog order).
 pub fn build(name: &str, view: View) -> Option<Vm> {
+    let mut v = state(name, view)?;
+    crate::glue::sort_shown(&mut v);
+    Some(v)
+}
+
+fn state(name: &str, view: View) -> Option<Vm> {
     let r = Some;
     Some(match name {
         "backdrop-mica" | "backdrop-acrylic" => build("main", view)?,
@@ -336,6 +361,32 @@ pub fn build(name: &str, view: View) -> Option<Vm> {
             v
         }
         "narrow-columns" => build("claude-switch", view)?,
+        // The list sorted by a click on a head: by name, and by release date newest first (the
+        // head shows the mark; the selected app stays selected). The engine sorts a picture's
+        // apps, so it is built in catalog order like the others.
+        "sort-app" | "sort-released-desc" => {
+            let mut v = build("claude-switch", view)?;
+            v.sort = Some(if name == "sort-app" {
+                ListSort {
+                    col: SortCol::App,
+                    descending: false,
+                }
+            } else {
+                ListSort {
+                    col: SortCol::Released,
+                    descending: true,
+                }
+            });
+            v
+        }
+        "hover-sort-head" => {
+            let mut v = build("main", view)?;
+            v.pointer = Pointer {
+                hot: Hit::SortBy(SortCol::Latest),
+                ..Pointer::default()
+            };
+            v
+        }
         "maximized-chrome" => {
             let mut v = build("main", view)?;
             v.maximized = true;
@@ -698,7 +749,10 @@ mod tests {
     fn claude_switch_demo_shows_the_full_catalog_with_sozluk_selected() {
         let vm = build("claude-switch", View::List).unwrap();
         let ids: Vec<_> = vm.apps.iter().map(|app| app.id).collect();
-        assert_eq!(ids, CATALOG.map(|app| app.id));
+        // The whole catalog, the md apps first (the default order).
+        let mut want: Vec<_> = CATALOG.iter().map(|app| app.id).collect();
+        want.sort_by_key(|id| !id.starts_with("md"));
+        assert_eq!(ids, want);
         let selected = &vm.apps[vm.sel];
         assert_eq!(selected.id, "sozluk");
         assert!(matches!(selected.row, Row::NoInfo(_)));
