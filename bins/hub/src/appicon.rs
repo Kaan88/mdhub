@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 /// The icon of each catalog app, by id.
-const ICONS: [(&str, &[u8]); 10] = [
+const ICONS: [(&str, &[u8]); 11] = [
     ("mdedit", include_bytes!("../../../assets/apps/mdedit.png")),
     ("mdview", include_bytes!("../../../assets/apps/mdview.png")),
     ("sprawl", include_bytes!("../../../assets/apps/sprawl.png")),
@@ -29,6 +29,7 @@ const ICONS: [(&str, &[u8]); 10] = [
         include_bytes!("../../../assets/apps/claude-workers.png"),
     ),
     ("mdcap", include_bytes!("../../../assets/apps/mdcap.png")),
+    ("mdfan", include_bytes!("../../../assets/apps/mdfan.png")),
 ];
 
 /// The embedded PNG of app `id`.

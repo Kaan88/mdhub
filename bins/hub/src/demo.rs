@@ -21,6 +21,7 @@ pub const NAMES: &[&str] = &[
     "claude-switch",
     "claude-workers",
     "mdcap",
+    "mdfan",
     "empty",
     "settings-general",
     "settings-updates",
@@ -572,7 +573,7 @@ pub fn build(name: &str, view: View) -> Option<Vm> {
                 .collect();
             vm(apps, 2, view)
         }
-        "claude-switch" | "claude-workers" | "mdcap" => {
+        "claude-switch" | "claude-workers" | "mdcap" | "mdfan" => {
             let mut v = build("main", view)?;
             v.apps.extend([
                 app("purge", Row::NotInstalled, None, r("0.1.0"), false),
@@ -581,6 +582,7 @@ pub fn build(name: &str, view: View) -> Option<Vm> {
                 unreleased("sozluk"),
                 unreleased("claude-workers"),
                 unreleased("mdcap"),
+                unreleased("mdfan"),
             ]);
             let selected = if name == "claude-switch" { "sozluk" } else { name };
             v.sel = v.apps.iter().position(|app| app.id == selected)?;
@@ -708,7 +710,7 @@ mod tests {
     #[test]
     fn unreleased_app_demos_show_the_selected_app_and_its_details_at_default_size() {
         let (w, h) = crate::placement::DEFAULT_SIZE;
-        for id in ["claude-workers", "mdcap"] {
+        for id in ["claude-workers", "mdcap", "mdfan"] {
             let vm = build(id, View::List).unwrap();
             let selected = &vm.apps[vm.sel];
             assert_eq!(selected.id, id);

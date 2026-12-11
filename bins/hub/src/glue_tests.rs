@@ -204,6 +204,22 @@ fn a_setup_release_shows_the_installer_and_where_a_machine_install_goes() {
 }
 
 #[test]
+fn mdfan_shows_its_program_files_destination_before_it_has_a_release() {
+    let mut s = slot(
+        None,
+        Latest::NoManifest("No release information".into()),
+        Phase::Idle,
+    );
+    s.app = find("mdfan").unwrap();
+    let a = app_vm(&s, 0);
+    assert!(
+        a.details
+            .iter()
+            .any(|(k, v)| k == "Into" && v == r"Program Files\mdfan")
+    );
+}
+
+#[test]
 fn sizes_dates_and_failure_words() {
     assert_eq!(fmt_size(0), "");
     assert_eq!(fmt_size(1), "1 KB");
@@ -373,7 +389,7 @@ fn the_filter_selection_and_escape() {
         fx.cmd(Cmd::FilterChar(c));
     }
     let names: Vec<&str> = fx.vm().apps.iter().map(|a| a.name).collect();
-    assert_eq!(names, ["mdedit", "mdview", "mdmail", "mdcap"]);
+    assert_eq!(names, ["mdedit", "mdview", "mdmail", "mdcap", "mdfan"]);
     assert_eq!(fx.vm().sel, 0);
     fx.cmd(Cmd::FilterChar('v'));
     assert_eq!(fx.vm().apps.len(), 1);
