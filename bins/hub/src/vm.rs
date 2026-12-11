@@ -2,6 +2,7 @@
 //! `ui.rs`) reads a `Vm` and returns a `Layout`; the shell (`app.rs`) builds the `Vm` from
 //! hub-core and turns a `Hit` into work. Neither side owns the other's files.
 use hub_core::model::Row;
+use hub_core::state::{ListSort, SortCol};
 use mdshared_ui::gfx::Rect;
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Hash)]
@@ -28,6 +29,10 @@ pub struct AppVm {
     pub date: String,
     /// "35.2 MB" or empty: what an install or update downloads.
     pub size: String,
+    /// The release's date as `YYYY-MM-DD`, or empty: what the Released column sorts by.
+    pub released_on: String,
+    /// What `size` says, in bytes (0 when unknown): what the Download column sorts by.
+    pub bytes: u64,
     pub running: bool,
     /// One-line release notes (hub.txt `notes`).
     pub notes: String,
@@ -96,6 +101,8 @@ pub struct Vm {
     pub sel: usize,
     pub hover: Option<usize>,
     pub view: View,
+    /// The column the apps are sorted by (its head shows the mark), or None for the default.
+    pub sort: Option<ListSort>,
     pub banner: Option<Banner>,
     /// "Checked 4 minutes ago", "Checking…", "Last check failed: no connection".
     pub checked: String,
@@ -221,6 +228,8 @@ pub enum Hit {
     CheckNow,
     CancelAll,
     ViewSwitch(View),
+    /// A column's head in the list view: sorts by that column.
+    SortBy(SortCol),
     /// The compact search button opens the filter field.
     FilterOpen,
     Filter,

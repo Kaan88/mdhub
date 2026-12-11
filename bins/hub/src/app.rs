@@ -1073,7 +1073,7 @@ fn menu_key_row(key: &WKey, mods: Mods, vm: &Vm) -> Option<usize> {
 }
 
 fn reveals_selection(cmd: &Cmd, query_changed: bool) -> bool {
-    query_changed || matches!(cmd, Cmd::SelectRel(_) | Cmd::SetView(_))
+    query_changed || matches!(cmd, Cmd::SelectRel(_) | Cmd::SetView(_) | Cmd::SortBy(_))
 }
 
 /// Bounds below the fixed heading, using the same geometry as the painter.

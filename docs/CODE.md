@@ -3,7 +3,7 @@
 ## Layout
 
 ```
-Cargo.toml              workspace; the four shared crates pinned at 7804f59a1b49dcee0fed4148b13bff1269adcb37
+Cargo.toml              workspace; the four shared crates pinned at 72704f5ebc93837595fc460d67fc4c925d5330dc
 crates/hub-core/src     catalog model manifest state detect check transport install   (no window)
 bins/hub/src            vm view grid panes ui   draw a Vm        demo shot   --shot and its states
                          glue work app cli trace the window and the engine behind it; motion popup

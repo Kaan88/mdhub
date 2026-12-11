@@ -21,7 +21,7 @@ exe="$t/release/hub.exe"
 [ -x "$exe" ] || exe="$t/release/hub"
 [ -x "$exe" ] || { echo "shots: no release build at $t/release (cargo build --release -p hub)" >&2; exit 1; }
 
-DEMOS="main first-run updating failed done noinfo running banner all claude-switch claude-workers empty settings-general settings-updates settings-about settings-not-installed settings-interval-menu row-menu small-install-menu long-versions notes notes-offer notes-loading notes-failed notes-nofile notes-long notes-bar-active notes-focus-back notes-focus-retry notes-focus-page hover-close hover-min hover-bar hover-primary pressed-primary hover-open hover-menu tip-settings tip-menu tip-check close-question close-question-yes close-question-no backdrop-mica backdrop-acrylic filter-results filter-edit filter-no-matches narrow-columns maximized-chrome narrow-long-notice"
+DEMOS="main first-run updating failed done noinfo running banner all claude-switch claude-workers empty settings-general settings-updates settings-about settings-not-installed settings-interval-menu row-menu small-install-menu long-versions notes notes-offer notes-loading notes-failed notes-nofile notes-long notes-bar-active notes-focus-back notes-focus-retry notes-focus-page hover-close hover-min hover-bar hover-primary pressed-primary hover-open hover-menu tip-settings tip-menu tip-check sort-app sort-released-desc hover-sort-head close-question close-question-yes close-question-no backdrop-mica backdrop-acrylic filter-results filter-edit filter-no-matches narrow-columns maximized-chrome narrow-long-notice"
 VIEWS="list large small"
 THEMES="light dark"
 SIZES="1280x800 860x660"
@@ -52,6 +52,7 @@ for demo in $DEMOS; do
         notes*) views="list" ;;
         row-menu) views="list large" ;;
         small-install-menu) views="small" ;;
+        sort-*|hover-sort-head) views="list" ;;
         long-versions) views="large"; sizes="$MIN_SIZE" ;;
         claude-workers) sizes="1280x800 860x764" ;;
     esac

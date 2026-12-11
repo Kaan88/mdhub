@@ -504,3 +504,28 @@ a span highlight; a word wider than the column is broken with zero-width spaces 
 has no break-anywhere option). The filter's caret does not blink, so nothing runs at rest. Not
 adopted: the GTK host (no Linux window yet). Would change: a toolkit change that breaks Hub's
 build, tests or shots, or a cost to the budgets that the owner will not take.
+
+## D-056 Pin shared at 72704f5 (2026-12-12)
+Moves all four crates together from `7804f59` (D-052) to
+`72704f5ebc93837595fc460d67fc4c925d5330dc`, markdown-shared-rs main; no package added or changed
+in `Cargo.lock` beyond the four sources (D-006 holds). The toolkit's `docs/CHANGES.md` from the old
+pin's date lists no deprecation and no Windows behaviour change Hub must act on (the new entries
+are Linux and macOS host work, composition layers, opt-in widgets and library writers). Not taken
+up yet: `press::let_go_all` for the focus-loss path. Numbered after D-053 to D-055, which open
+pull requests #23 and #24 already use. Would change: a toolkit change that breaks Hub's build,
+tests or shots.
+
+## D-057 The list is sorted by its column heads; md apps first by default (2026-12-12)
+The owner asked for a sorting option, by clicking the columns, and for the md apps grouped at
+the top by default. The default order is the apps whose id starts with `md` first, then the
+others, each in catalog order (`sort_apps`); it applies to the list and both grids. A click on a
+list head sorts by that column ascending, a second descending, a third returns to the default,
+so the default is always one click path away; the toolkit's `Table::toggle_sort` only flips, so
+the cycle is Hub's (`ListSort::clicked`). The heads are the shared `table` header rather than
+Hub's own text (CLAUDE.md, shared first): its hover fill, pressed fill and sort mark; its look
+replaces Hub's semibold heads on the pane colour. Empty cells (not installed, no release) sort
+last both ways, versions by their numbers, names with Turkish letters folded so Sözlük sits
+between Purge and Sprawl. The choice is saved as `sort = <column>:<asc|desc>` in `settings.ini`
+and the selected app stays selected. Grids have no heads, so they follow the list's choice.
+Rejected: a Settings choice (the owner meant the heads). Would change: the owner wanting sort
+controls on the grids, or another default group.

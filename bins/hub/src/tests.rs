@@ -1169,3 +1169,61 @@ fn a_long_footer_notice_does_not_paint_under_the_globe_or_in_the_version_slot() 
         region(&short, Rect::new(30.0, 334.0, 250.0, 26.0))
     );
 }
+
+#[test]
+fn each_shown_column_head_is_a_sort_button_and_the_buttons_column_is_not() {
+    use hub_core::state::SortCol;
+    let vm = demo::build("main", View::List).unwrap();
+    let heads = |w| {
+        let l = lay_of(&vm, w, 700);
+        let hs: Vec<(SortCol, Rect)> = l
+            .hits
+            .iter()
+            .filter_map(|(r, h)| match h {
+                Hit::SortBy(c) => Some((*c, *r)),
+                _ => None,
+            })
+            .collect();
+        for (c, r) in &hs {
+            assert_eq!(l.at(r.cx(), r.cy()), Hit::SortBy(*c), "width {w}");
+        }
+        hs
+    };
+    let wide = heads(1280);
+    assert_eq!(
+        wide.iter().map(|(c, _)| *c).collect::<Vec<_>>(),
+        SortCol::ALL
+    );
+    // Left to right, none over another, all in the head's band over the rows.
+    for pair in wide.windows(2) {
+        assert!(pair[0].1.right() <= pair[1].1.x + 0.5, "{pair:?}");
+    }
+    let status = wide[5].1;
+    assert!(
+        status.right() < 1280.0 - 150.0,
+        "the buttons' column is not a head"
+    );
+    // Under the compact width Released and Download go, and their heads with them.
+    let compact: Vec<_> = heads(COMPACT_W as u32 - 1)
+        .iter()
+        .map(|(c, _)| *c)
+        .collect();
+    assert_eq!(
+        compact,
+        [
+            SortCol::App,
+            SortCol::Installed,
+            SortCol::Latest,
+            SortCol::Status
+        ]
+    );
+    // The tiles have no heads.
+    for v in [View::Large, View::Small] {
+        let vm = demo::build("main", v).unwrap();
+        let l = lay_of(&vm, 1280, 700);
+        assert!(
+            !l.hits.iter().any(|(_, h)| matches!(h, Hit::SortBy(_))),
+            "{v:?}"
+        );
+    }
+}

@@ -13,7 +13,7 @@ use hub_core::manifest;
 use hub_core::model::{HubManifest, Installed, Kind, Latest, Row, Scope, Source};
 use hub_core::notify::{Memory, Message, Pending};
 use hub_core::selfupdate::{self, Apply, Offer, Staged, Status};
-use hub_core::state::{Store, ViewMode};
+use hub_core::state::{ListSort, SortCol, Store, ViewMode};
 use hub_core::transport::Transport;
 use mdshared_app::backdrop::Backdrop;
 use mdshared_ui::settings::{Row as SettingRow, Value};
@@ -468,14 +468,23 @@ fn details_of(slot: &Slot) -> Vec<(String, String)> {
 
 pub fn app_vm(slot: &Slot, now: u64) -> AppVm {
     let app = slot.app;
-    let (latest, date, size, notes) = match &slot.latest {
+    let (latest, date, size, notes, released_on, bytes) = match &slot.latest {
         Latest::Found(m) => (
             Some(m.version.to_string()),
             fmt_date(&m.date),
             fmt_size(download_bytes(m)),
             m.notes.clone(),
+            m.date.clone(),
+            download_bytes(m),
         ),
-        _ => (None, String::new(), String::new(), String::new()),
+        _ => (
+            None,
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            0,
+        ),
     };
     AppVm {
         id: app.id,
@@ -492,6 +501,8 @@ pub fn app_vm(slot: &Slot, now: u64) -> AppVm {
         latest,
         date,
         size,
+        released_on,
+        bytes,
         running: slot.running,
         notes,
         details: details_of(slot),
@@ -513,6 +524,8 @@ pub enum Cmd {
     CheckNow,
     CancelAll,
     SetView(View),
+    /// A click on a column's head: sorted by it, the other way, or back to the default order.
+    SortBy(SortCol),
     /// Row `i` of the list as shown.
     Select(usize),
     /// The "..." button of row `i`.
@@ -617,6 +630,7 @@ pub fn command(hit: Hit, vm: &Vm) -> Option<Cmd> {
         Hit::CheckNow => Some(Cmd::CheckNow),
         Hit::CancelAll => Some(Cmd::CancelAll),
         Hit::ViewSwitch(v) => Some(Cmd::SetView(v)),
+        Hit::SortBy(c) => Some(Cmd::SortBy(c)),
         Hit::Filter | Hit::FilterOpen => Some(Cmd::FocusFilter),
         Hit::FilterClear => Some(Cmd::FilterClear),
         Hit::Row(i) => id(i).map(|_| Cmd::Select(i)),
@@ -826,6 +840,8 @@ pub struct Engine {
     /// A fixed picture (`--demo`): nothing is read, nothing is run.
     fixed: Option<Vm>,
     view: View,
+    /// The column the list is sorted by, or None for the default order (md apps first).
+    sort: Option<ListSort>,
     filter: String,
     filter_focus: bool,
     sel: usize,
@@ -930,6 +946,128 @@ fn mode_of(v: View) -> ViewMode {
     }
 }
 
+/// Puts `apps` in the order of `sort`: first the default order (the apps whose id starts with
+/// `md`, then the others), then, when a column was clicked, by that column. Both sorts are
+/// stable, so the default order breaks every tie. An app with nothing in the column (not
+/// installed, no release found) comes last whichever way the column runs.
+pub fn sort_apps(apps: &mut [AppVm], sort: Option<ListSort>) {
+    use std::cmp::Ordering;
+    apps.sort_by_key(|a| !a.id.starts_with("md"));
+    let Some(ListSort { col, descending }) = sort else {
+        return;
+    };
+    fn present<T: Ord>(a: Option<T>, b: Option<T>, descending: bool) -> Ordering {
+        match (a, b) {
+            (Some(x), Some(y)) if descending => y.cmp(&x),
+            (Some(x), Some(y)) => x.cmp(&y),
+            (Some(_), None) => Ordering::Less,
+            (None, Some(_)) => Ordering::Greater,
+            (None, None) => Ordering::Equal,
+        }
+    }
+    let nonempty = |s: &str| (!s.is_empty()).then(|| s.to_string());
+    apps.sort_by(|a, b| match col {
+        SortCol::App => present(Some(name_key(a.name)), Some(name_key(b.name)), descending),
+        SortCol::Installed => present(
+            a.installed.as_deref().map(version_key),
+            b.installed.as_deref().map(version_key),
+            descending,
+        ),
+        SortCol::Latest => present(
+            a.latest.as_deref().map(version_key),
+            b.latest.as_deref().map(version_key),
+            descending,
+        ),
+        SortCol::Released => present(
+            nonempty(&a.released_on),
+            nonempty(&b.released_on),
+            descending,
+        ),
+        SortCol::Download => present(
+            (a.bytes > 0).then_some(a.bytes),
+            (b.bytes > 0).then_some(b.bytes),
+            descending,
+        ),
+        SortCol::Status => present(
+            Some(status_rank(&a.row)),
+            Some(status_rank(&b.row)),
+            descending,
+        ),
+    });
+}
+
+/// A version as it sorts: its numbers in order (`1.10.0` after `1.9.2`); text that has none,
+/// such as "unknown", before every version.
+fn version_key(v: &str) -> Vec<u64> {
+    v.split(|c: char| !c.is_ascii_digit())
+        .filter(|p| !p.is_empty())
+        .map(|p| p.parse().unwrap_or(u64::MAX))
+        .collect()
+}
+
+/// The status column's order, ascending: what wants the owner first (an update, a failure),
+/// then work under way, then the quiet states, then what is not installed.
+fn status_rank(row: &Row) -> u8 {
+    match row {
+        Row::Update => 0,
+        Row::Failed(_) => 1,
+        Row::Waiting(_) | Row::Downloading(..) | Row::Verifying => 2,
+        Row::External => 3,
+        Row::Done(_) => 4,
+        Row::NoInfo(_) => 5,
+        Row::UpToDate => 6,
+        Row::NotInstalled => 7,
+    }
+}
+
+/// A name as it sorts: lower case, the Turkish letters with marks read as their plain ones, so
+/// Sözlük comes after Purge and before Sprawl.
+fn name_key(name: &str) -> String {
+    name.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'ç' => 'c',
+            'ğ' => 'g',
+            'ı' => 'i',
+            'ö' => 'o',
+            'ş' => 's',
+            'ü' => 'u',
+            c => c,
+        })
+        .collect()
+}
+
+/// A picture's apps put in its sort's order, as the engine lists them, with what it points at by
+/// row (the selection, the row under the pointer, a lit or held button) moved with its app.
+pub fn sort_shown(vm: &mut Vm) {
+    let before: Vec<&'static str> = vm.apps.iter().map(|a| a.id).collect();
+    sort_apps(&mut vm.apps, vm.sort);
+    let to = |i: usize| {
+        before
+            .get(i)
+            .and_then(|id| vm.apps.iter().position(|a| a.id == *id))
+            .unwrap_or(i)
+    };
+    let row = |h: Hit| match h {
+        Hit::Row(i) => Hit::Row(to(i)),
+        Hit::Action(i, a) => Hit::Action(to(i), a),
+        Hit::Menu(i) => Hit::Menu(to(i)),
+        Hit::Notes(i) => Hit::Notes(to(i)),
+        h => h,
+    };
+    let (sel, hover, hot, held) = (
+        to(vm.sel),
+        vm.hover.map(to),
+        row(vm.pointer.hot),
+        row(vm.pointer.held),
+    );
+    vm.sel = sel;
+    vm.hover = hover;
+    vm.pointer.hot = hot;
+    vm.pointer.held = held;
+    vm.demo_tip = vm.demo_tip.map(row);
+}
+
 fn matches_filter(filter: &str, a: &AppVm) -> bool {
     let f = filter.trim().to_lowercase();
     f.is_empty() || a.name.to_lowercase().contains(&f) || a.id.contains(&f)
@@ -943,6 +1081,7 @@ impl Engine {
             .map(|a| load_slot(a, &d.store, &d.env))
             .collect();
         let view = view_of(d.store.view());
+        let sort = d.store.sort();
         let (last_check, failures, interval) = (
             d.store.last_check(),
             d.store.failures(),
@@ -964,6 +1103,7 @@ impl Engine {
             slots,
             fixed: None,
             view,
+            sort,
             filter: String::new(),
             filter_focus: false,
             sel: 0,
@@ -1001,7 +1141,8 @@ impl Engine {
     }
 
     /// An engine that only shows `vm` (the picture of `--demo`): it reads nothing from this PC.
-    pub fn demo(vm: Vm, post: Arc<dyn Post>) -> Engine {
+    pub fn demo(mut vm: Vm, post: Arc<dyn Post>) -> Engine {
+        sort_shown(&mut vm);
         struct Nothing;
         impl Transport for Nothing {
             fn get(&self, _: &str, _: usize, _: Duration) -> Result<Vec<u8>, String> {
@@ -1017,6 +1158,7 @@ impl Engine {
             tmpl: Tmpl::real(),
             slots: Vec::new(),
             view: vm.view,
+            sort: vm.sort,
             sel: vm.sel,
             filter: vm.filter.clone(),
             filter_focus: vm.filter_focus,
@@ -1139,10 +1281,12 @@ impl Engine {
     // ---- what is shown ----
 
     fn all_apps(&self, now: u64) -> Vec<AppVm> {
-        match &self.fixed {
+        let mut apps: Vec<AppVm> = match &self.fixed {
             Some(v) => v.apps.clone(),
             None => self.slots.iter().map(|s| app_vm(s, now)).collect(),
-        }
+        };
+        sort_apps(&mut apps, self.sort);
+        apps
     }
 
     fn visible_ids(&self, now: u64) -> Vec<&'static str> {
@@ -1231,6 +1375,7 @@ impl Engine {
             hover: self.hover.filter(|h| *h < apps.len()),
             pointer: self.pointer,
             view: self.view,
+            sort: self.sort,
             banner: banner.or_else(|| self.fixed.as_ref().and_then(|v| v.banner.clone())),
             checked,
             hub_version: match &self.own.status {
@@ -1432,6 +1577,10 @@ impl Engine {
                     self.store.set_view(mode_of(v));
                 }
                 changed
+            }
+            Cmd::SortBy(col) => {
+                self.set_sort(ListSort::clicked(self.sort, col));
+                true
             }
             Cmd::FocusFilter => {
                 let changed = !self.filter_focus;
@@ -2292,6 +2441,23 @@ impl Engine {
         self.backdrop = b;
         if self.fixed.is_none() {
             self.store.set_backdrop(b);
+        }
+    }
+
+    pub fn sort(&self) -> Option<ListSort> {
+        self.sort
+    }
+
+    /// Lists the apps in `m`'s order; the selected app stays selected.
+    pub fn set_sort(&mut self, m: Option<ListSort>) {
+        let now = check::now();
+        let was = self.visible_ids(now).get(self.sel).copied();
+        self.sort = m;
+        if let Some(i) = was.and_then(|id| self.visible_ids(now).iter().position(|v| *v == id)) {
+            self.sel = i;
+        }
+        if self.fixed.is_none() {
+            self.store.set_sort(m);
         }
     }
 

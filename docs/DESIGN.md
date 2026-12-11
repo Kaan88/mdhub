@@ -120,7 +120,17 @@ unless specified.
 The list drops Installed and Latest together when they would leave less than 110 logical px of
 name text after the icon and gutters. The column starts determine the heads, cells and action
 strip; the list publishes the button rectangles returned by the painter, clipped to the strip
-and visible row body. In the footer the globe and Hub version keep their slots. A privacy line
+and visible row body. The heads are the shared `table` header (`head_table` in `view.rs`): one
+fixed column per shown Hub column at the rows' own starts, the buttons' column untitled and
+unsortable; each title is a `Hit::SortBy(col)`, lit and pressed through `Pointer`, the sorted one
+with the toolkit's mark. Each head is wide enough for its title beside the mark (Released 96,
+Download 98, Status 240; compact Installed 88, Latest 76, Status 184, which keeps the 702 px
+step). The engine orders every list it shows with `sort_apps` (D-057): the md apps first, then,
+when a head was clicked, a stable sort by that column (name with Turkish letters folded; versions
+by their numbers; release date; download bytes; status by `status_rank`), empty cells last both
+ways. `Cmd::SortBy` steps `ListSort::clicked` (up, down, default), keeps the selected app selected
+and saves it. Demos and `Engine::demo` go through `sort_shown`, which moves the selection, the row
+under the pointer and a lit row button with their apps. In the footer the globe and Hub version keep their slots. A privacy line
 is drawn only whole; if it will not fit beside the full notice and version, it goes away before
 the variable notice is elided.
 

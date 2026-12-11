@@ -4,7 +4,7 @@ Current checkout only; `git log` is the history.
 
 ## Release and scope
 
-- Latest Hub release: **v0.1.8**; this checkout is **v0.1.9**, `Kaan88/mdhub`. Its Windows installer, `hub.exe`,
+- Latest Hub release: **v0.1.9**, `Kaan88/mdhub`. Its Windows installer, `hub.exe`,
   `hub-update.txt` and `hub.txt` are published from the tag.
   The owner previously verified an installed copy and the v0.1.0 → v0.1.1 self-update.
 - Nine compiled-in apps: mdedit, mdview, Sprawl, Inbound, Purge, mdmail, Claude Switch, Sözlük
@@ -25,7 +25,9 @@ Current checkout only; `git log` is the history.
   and swaps on Restart now or quit, through the shared `updater::Guarded` session begun at
   launch (D-048, D-052): the installation's lock, one-step replace; a locked installation keeps
   the download and says so. It does not swap at the next start.
-- **Toolkit pieces (D-052):** all four shared crates are pinned at `7804f59`. The filter box is
+- **List order (D-057):** md apps first by default (grids too); a list head sorts by its column,
+  then reverses, then back to the default; saved in `settings.ini`, the selection kept.
+- **Toolkit pieces (D-052, D-056):** all four shared crates are pinned at `72704f5`. The filter box is
   the shared `FramedField` with `FieldInput` (selection, clipboard, undo, edit menu); the row menu
   opens on a right press, the Menu key and Shift+F10; icon-only buttons have tooltips; the notes
   scrollbar is `BarPointer` (a held track repeats); notes text is `richtext::block`; progress bars
@@ -86,10 +88,14 @@ Current checkout only; `git log` is the history.
   pointer, clipboard and edit menu, the tooltips and the track repeat were not driven with real
   Windows input; their wiring is tested through the shared pieces' models.
 
-- Claude Workers (D-050): 439 workspace tests passed, with four existing ignores. Both new tests
-  caught their targeted reverts. The 452-shot suite passed, and the new demo was reviewed in both themes.
-  Seven interleaved scratch launches moved the first-frame median from 80.3 to 80.0 ms and
-  private memory at open from 10.8 to 11.3 MiB. Both builds used 0 ms CPU in two 2.2 s idle samples.
+- D-056 and D-057 (pin `72704f5`, sorting): fmt, both clippy runs with warnings denied, release
+  tests 233 Hub + 221 core + 2 sample passed. The default-order, click-cycle and column-key tests
+  failed with the grouping, and with the accent folding, reverted. `tests/shots.sh` made 512 PNGs;
+  reviewed sort-app, sort-released-desc, hover-sort-head, claude-switch and narrow-columns. Seven
+  interleaved `--trace` runs against v0.1.9 (test hooks): first frame median 68.8 ms (66.6),
+  private memory 10.9-11.1 MiB in both; three 15 s runs each used at most one 15.6 ms clock tick
+  after the window opened, as over 5 s, so nothing runs at rest. Test-hooks exe 5,227,008 bytes
+  (+121,344). The heads were not clicked with a real mouse.
 
 - `cargo fmt --all --check`, workspace clippy and `test-hooks` clippy passed with warnings
   denied. Release workspace tests: 219 Hub + 216 core + 2 sample tests passed, 4 existing
