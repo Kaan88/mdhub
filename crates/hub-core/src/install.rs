@@ -6,9 +6,9 @@
 //!
 //! Rules this file keeps: nothing downloaded is placed or run before its size and SHA-256 are
 //! checked; every failure leaves the old version where it was and deletes the bad download; a
-//! running app is asked to close (`WM_CLOSE`) and waited for, never killed; nothing parsed from a
+//! running app is handled according to its catalog close policy and never killed; nothing parsed from a
 //! manifest or a roll back note can panic (the release build aborts on a panic).
-use crate::catalog::CatalogApp;
+use crate::catalog::{CatalogApp, ClosePolicy};
 use crate::detect;
 use crate::model::{FileSpec, Installed, Kind, PlatformEntry, Scope, Source};
 use crate::state::{Record, Store};
@@ -69,8 +69,8 @@ pub enum InstallError {
     },
     /// A program of the app is still open after the wait.
     Running(String),
-    /// The app's own setup, run with the app still open, exited with a failure: it could not close
-    /// the app (D-029). The old version is in place.
+    /// Setup failed after Hub left it to close the app (D-029), or returned the app's catalogued
+    /// busy code (D-054). The verified installer is kept for a retry.
     SetupCouldNotClose {
         name: String,
         code: u32,
@@ -399,9 +399,9 @@ fn app_exes(app: &CatalogApp, entry: &PlatformEntry, folder: &Path) -> Vec<PathB
     out
 }
 
-/// Asks the running programs among `exes` to close and waits for them: up to
-/// `opts.close_timeout`, then `Running`. Never kills.
+/// Requires the programs to be closed. For a setup-only app, refuse without asking its windows.
 fn ensure_closed(
+    app: &CatalogApp,
     exes: &[PathBuf],
     opts: &Opts,
     progress: &mut dyn FnMut(Progress),
@@ -414,6 +414,9 @@ fn ensure_closed(
         .and_then(|p| p.file_name())
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
+    if matches!(app.close, ClosePolicy::SetupOnly { .. }) {
+        return Err(InstallError::Running(label));
+    }
     progress(Progress::Waiting(label.clone()));
     if ask_and_wait(exes, opts, opts.close_timeout)? {
         Ok(())
@@ -446,7 +449,7 @@ fn ask_and_wait(exes: &[PathBuf], opts: &Opts, timeout: Duration) -> Result<bool
 }
 
 /// How long Hub waits for the windows of an app whose own setup closes it (D-029) before it
-/// runs that setup anyway. Such an app (a tray program) has no window to answer.
+/// runs that setup anyway.
 const SETUP_CLOSES_WAIT: Duration = Duration::from_secs(3);
 
 /// For an app whose own setup stops it: asks its windows to close, waits briefly, and says
@@ -582,7 +585,7 @@ fn install_files(
     }
 
     // 3. The app must be closed.
-    if let Err(e) = ensure_closed(&app_exes(app, entry, &folder), opts, progress) {
+    if let Err(e) = ensure_closed(app, &app_exes(app, entry, &folder), opts, progress) {
         unstage(&targets);
         return Err(e);
     }
@@ -725,15 +728,14 @@ fn install_setup(
     if opts.cancelled() {
         return Err(InstallError::Cancelled);
     }
-    // An app whose own setup closes it (D-029) may still be open after the polite ask: the
-    // setup is run anyway, and a failure of it then is reported as "could not close".
+    // SetupOnly delegates shutdown directly to the installer, including for hidden helper windows.
     let mut setup_must_close = false;
-    if let Some(c) = cur {
+    if let Some(c) = cur.filter(|_| !matches!(app.close, ClosePolicy::SetupOnly { .. })) {
         let exes = app_exes(app, entry, &c.folder);
-        if app.setup_closes_app {
+        if app.close == ClosePolicy::AskThenSetup {
             setup_must_close = ask_then_leave_to_setup(app, &exes, opts, progress)?;
         } else {
-            ensure_closed(&exes, opts, progress)?;
+            ensure_closed(app, &exes, opts, progress)?;
         }
         if opts.cancelled() {
             return Err(InstallError::Cancelled);
@@ -765,7 +767,11 @@ fn install_setup(
     };
     drop(lock);
     let code = ran.map_err(|reason| InstallError::Setup { code: None, reason })?;
-    if code != 0 && setup_must_close {
+    let could_not_close = match app.close {
+        ClosePolicy::SetupOnly { busy_exit_code } => code == busy_exit_code,
+        _ => setup_must_close,
+    };
+    if code != 0 && could_not_close {
         return Err(InstallError::SetupCouldNotClose {
             name: app.name.to_string(),
             code,
@@ -908,7 +914,7 @@ pub fn rollback_with(
             exes.push(note.folder.join(rel));
         }
     }
-    ensure_closed(&exes, opts, progress)?;
+    ensure_closed(app, &exes, opts, progress)?;
     let unstage = |targets: &[PathBuf]| {
         for tg in targets {
             _ = selfupdate::remove_any(&selfupdate::staged(tg));
@@ -1167,7 +1173,7 @@ mod tests {
         machine_folder: None,
         uninstall_keys: &[],
         wait: &["fake-engine.exe"],
-        setup_closes_app: false,
+        close: ClosePolicy::WaitForExit,
         legacy_manifest: None,
         tile: [0, 0, 0],
         glyph: "",
@@ -2102,7 +2108,12 @@ mod tests {
 
     /// An app whose own setup stops it (Sprawl, Inbound; D-029).
     const CLOSING: CatalogApp = CatalogApp {
-        setup_closes_app: true,
+        close: ClosePolicy::AskThenSetup,
+        ..APP
+    };
+
+    const SETUP_ONLY: CatalogApp = CatalogApp {
+        close: ClosePolicy::SetupOnly { busy_exit_code: 7 },
         ..APP
     };
 
@@ -2149,6 +2160,97 @@ mod tests {
             "{seen:?}"
         );
         assert!(!seen.contains(&Progress::Placing), "{seen:?}");
+    }
+
+    #[test]
+    fn setup_only_runs_setup_without_asking_the_running_app_or_helpers_to_close() {
+        let rig = Rig::new("setup-only-success");
+        put(&rig, "fake.exe", b"old");
+        let r = runner(0, Some(rig.folder()));
+        let mut opts = setup_opts(&rig, r.clone());
+        let closer = Arc::new(FakeCloser::new(true, true));
+        opts.closer = closer.clone();
+        let (m, t) = setup_manifest(Scope::User);
+        let cur = rig.current();
+        let (result, _) = run_app(&SETUP_ONLY, &rig, &m, Some(&cur), &t, &opts);
+        assert_eq!(closer.asks.load(Ordering::Relaxed), 0);
+        assert_eq!(r.seen.lock().unwrap().len(), 1, "the setup ran once");
+        assert_eq!(result.unwrap().version, Version::parse("3.0.0").ok());
+        assert_eq!(read(&rig.folder().join("fake.exe")), b"installed");
+    }
+
+    #[test]
+    fn setup_only_reports_its_busy_exit_code_and_keeps_the_verified_installer() {
+        let rig = Rig::new("setup-only-busy");
+        let closer = Arc::new(FakeCloser::new(true, true));
+        let (m, t) = setup_manifest(Scope::User);
+        let cur = rig.current();
+        put(&rig, "fake.exe", b"old");
+        // Setup can be the first to discover an existing app that Hub did not detect.
+        for current in [Some(&cur), None] {
+            let r = runner(7, None);
+            let mut opts = setup_opts(&rig, r.clone());
+            opts.closer = closer.clone();
+            let (result, _) = run_app(&SETUP_ONLY, &rig, &m, current, &t, &opts);
+            let err = result.unwrap_err();
+            assert_eq!(
+                err,
+                InstallError::SetupCouldNotClose {
+                    name: "Fake".into(),
+                    code: 7
+                }
+            );
+            assert_eq!(
+                err.to_string(),
+                "Setup could not close Fake: exit code 7; quit it from its tray icon and try again"
+            );
+            assert_eq!(r.seen.lock().unwrap().len(), 1, "the setup ran once");
+            assert!(rig.cache("3.0.0").join("fake-setup.exe").is_file());
+        }
+        assert_eq!(closer.asks.load(Ordering::Relaxed), 0);
+        assert_eq!(read(&rig.folder().join("fake.exe")), b"old");
+        assert!(rig.store.load_installed("fake").is_none());
+    }
+
+    #[test]
+    fn setup_only_reports_other_exit_codes_as_installer_errors() {
+        let rig = Rig::new("setup-only-failure");
+        let (m, t) = setup_manifest(Scope::User);
+        let mut opts = setup_opts(&rig, runner(1, None));
+        opts.closer = Arc::new(FakeCloser::new(true, false));
+        let (result, _) = run_app(&SETUP_ONLY, &rig, &m, Some(&rig.current()), &t, &opts);
+        assert!(matches!(
+            result,
+            Err(InstallError::Setup { code: Some(1), .. })
+        ));
+    }
+
+    #[test]
+    fn files_and_rollback_refuse_a_running_setup_only_app_without_asking_it_to_close() {
+        let rig = Rig::new("setup-only-files");
+        put(&rig, "fake.exe", b"v1");
+        let t = transport(&[("fake.exe", b"v2")]);
+        let m = files_manifest("2.0.0", &[("fake.exe", b"v2")]);
+        let cur = rig.current();
+        let closer = Arc::new(FakeCloser::new(true, false));
+        let mut opts = rig.opts();
+        opts.closer = closer.clone();
+
+        let (result, _) = run_app(&SETUP_ONLY, &rig, &m, Some(&cur), &t, &opts);
+        assert_eq!(result, Err(InstallError::Running("fake.exe".into())));
+        assert_eq!(read(&rig.folder().join("fake.exe")), b"v1");
+
+        closer.running.store(false, Ordering::Relaxed);
+        run_app(&SETUP_ONLY, &rig, &m, Some(&cur), &t, &opts)
+            .0
+            .unwrap();
+        closer.running.store(true, Ordering::Relaxed);
+        assert_eq!(
+            rollback_with(&SETUP_ONLY, &rig.store, &opts, &mut |_| {}),
+            Err(InstallError::Running("fake.exe".into()))
+        );
+        assert_eq!(read(&rig.folder().join("fake.exe")), b"v2");
+        assert_eq!(closer.asks.load(Ordering::Relaxed), 0);
     }
 
     #[test]

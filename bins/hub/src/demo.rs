@@ -21,6 +21,8 @@ pub const NAMES: &[&str] = &[
     "all",
     "claude-switch",
     "claude-workers",
+    "mdcap",
+    "mdfan",
     "empty",
     "settings-general",
     "settings-updates",
@@ -622,7 +624,7 @@ fn state(name: &str, view: View) -> Option<Vm> {
                 .collect();
             vm(apps, 2, view)
         }
-        "claude-switch" | "claude-workers" => {
+        "claude-switch" | "claude-workers" | "mdcap" | "mdfan" => {
             let mut v = build("main", view)?;
             v.apps.extend([
                 app("purge", Row::NotInstalled, None, r("0.1.0"), false),
@@ -630,8 +632,11 @@ fn state(name: &str, view: View) -> Option<Vm> {
                 unreleased("claude-switch"),
                 unreleased("sozluk"),
                 unreleased("claude-workers"),
+                unreleased("mdcap"),
+                unreleased("mdfan"),
             ]);
-            v.sel = v.apps.len() - if name == "claude-workers" { 1 } else { 2 };
+            let selected = if name == "claude-switch" { "sozluk" } else { name };
+            v.sel = v.apps.iter().position(|app| app.id == selected)?;
             v
         }
         "empty" => vm(Vec::new(), 0, view),
@@ -757,15 +762,17 @@ mod tests {
     }
 
     #[test]
-    fn claude_workers_demo_shows_the_unreleased_app_and_its_details_at_default_size() {
-        let vm = build("claude-workers", View::List).unwrap();
-        let selected = &vm.apps[vm.sel];
-        assert_eq!(selected.id, "claude-workers");
-        assert!(matches!(selected.row, Row::NoInfo(_)));
-        assert!(selected.installed.is_none() && selected.latest.is_none());
+    fn unreleased_app_demos_show_the_selected_app_and_its_details_at_default_size() {
         let (w, h) = crate::placement::DEFAULT_SIZE;
-        let geo = crate::view::geometry(w as f32, h as f32, &vm);
-        assert!(geo.pane.h >= crate::view::PANE_MIN, "{geo:?}");
-        assert_eq!(geo.max_scroll, 0.0);
+        for id in ["claude-workers", "mdcap", "mdfan"] {
+            let vm = build(id, View::List).unwrap();
+            let selected = &vm.apps[vm.sel];
+            assert_eq!(selected.id, id);
+            assert!(matches!(selected.row, Row::NoInfo(_)));
+            assert!(selected.installed.is_none() && selected.latest.is_none());
+            let geo = crate::view::geometry(w as f32, h as f32, &vm);
+            assert!(geo.pane.h >= crate::view::PANE_MIN, "{geo:?}");
+            assert_eq!(geo.max_scroll, 0.0);
+        }
     }
 }

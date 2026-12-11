@@ -22,7 +22,7 @@ for demo in $demos; do
         row-menu) vs="list large" ;;
         small-install-menu) vs="small" ;;
         long-versions) vs="large"; ss="$min_size" ;;
-        claude-workers) ss="1280x800 860x764" ;;
+        claude-switch|claude-workers|mdcap|mdfan) ss="1280x868 860x868" ;;
     esac
     case " $min_demos " in *" $demo "*) ss="$min_size 1280x800" ;; esac
     case " $mid_demos " in *" $demo "*) vs="list"; ss="640x660" ;; esac

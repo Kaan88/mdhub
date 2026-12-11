@@ -1,7 +1,7 @@
 # Hub
 
-A launcher and updater for nine apps: **mdedit**, **mdview**, **Sprawl**, **Inbound**, **Purge**,
-**mdmail**, **Claude Switch**, **Sözlük** and **Claude Workers**. One
+A launcher and updater for eleven apps: **mdedit**, **mdview**, **Sprawl**, **Inbound**, **Purge**,
+**mdmail**, **Claude Switch**, **Sözlük**, **Claude Workers**, **mdcap** and **mdfan**. One
 window shows which are installed, which has an update, what the update brings, and installs,
 updates, rolls back and opens them. Windows first. Released as v0.1.3 and earlier on
 `Kaan88/mdhub`, each from a pushed tag.
@@ -17,14 +17,14 @@ docs/             STATE, DECISIONS, DESIGN, CODE, COMPLIANCE, APP-CHANGES, INTER
 
 How it works, in four lines: each app's release carries one `hub.txt`; Hub reads
 `github.com/Kaan88/<repo>/releases/latest/download/hub.txt`, nothing else (no API, no token);
-every download is checked against the SHA-256 in that file before anything is placed or run; a
-running app is asked to close and waited for, never ended.
+every download is checked against the SHA-256 in that file before anything is placed or run.
+Hub asks running apps to close or delegates shutdown to their installer, as for mdcap and mdfan.
 
-Build and try it (never on real settings; see `docs/CODE.md`):
+Build and try it with the four scratch `HUB_*` paths from `docs/CODE.md`:
 
 ```
-cargo build --release -p hub
-hub --shot out.png --demo main --dark        # a picture, nothing read from this PC
+cargo build --release -p hub --features test-hooks
+target/release/hub.exe --behind --shot target/out.png --demo main --dark
 bash tests/shots.sh target/shots             # every state x view x theme x two sizes
 cargo test --release --workspace
 ```

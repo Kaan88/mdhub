@@ -3,7 +3,7 @@
 use hub_core::state::WindowPlacement;
 use mdshared_ui::chrome::{TITLE_H, WIN_BTN_W};
 
-pub const DEFAULT_SIZE: (u32, u32) = (860, 764);
+pub const DEFAULT_SIZE: (u32, u32) = (860, 868);
 pub const MIN_SIZE: (u32, u32) = (520, 360);
 
 struct WorkArea {
@@ -218,7 +218,7 @@ mod tests {
             (i32::MAX, i32::MIN),
         ] {
             assert_eq!(
-                initial(Some((860, 764)), None, &[PRIMARY]),
+                initial(Some(DEFAULT_SIZE), None, &[PRIMARY]),
                 initial(
                     None,
                     Some(WindowPlacement { position, ..SAVED }),
@@ -230,8 +230,8 @@ mod tests {
         assert_eq!(
             initial(None, Some(SAVED), &[PRIMARY]),
             Initial {
-                position: Some((370, 68)),
-                size: (860, 764),
+                position: Some((370, 16)),
+                size: DEFAULT_SIZE,
                 maximized: false
             }
         );
@@ -306,8 +306,9 @@ mod tests {
     }
 
     #[test]
-    fn default_height_fits_the_eight_app_list_and_its_details_above_the_footer() {
-        let vm = crate::demo::build("claude-switch", crate::vm::View::List).unwrap();
+    fn default_height_fits_the_full_catalog_and_its_details_above_the_footer() {
+        let vm = crate::demo::build("mdfan", crate::vm::View::List).unwrap();
+        assert_eq!(vm.apps.len(), hub_core::catalog::CATALOG.len());
         let (w, h) = DEFAULT_SIZE;
         let g = crate::view::geometry(w as f32, h as f32, &vm);
         assert!(g.list.h >= g.content_h);

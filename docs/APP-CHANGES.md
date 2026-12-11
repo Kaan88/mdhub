@@ -11,8 +11,8 @@ What Hub needs from every catalog app, whatever its row says:
 4. Its own updater stands down when Hub manages it (section "Standing down" below).
 5. Mdedit and mdview only: a `close` request, so Hub can ask a running window to close.
 
-`tools/samples/<app>/hub.txt` is what each app's latest release would carry; the sizes and SHA-256
-are real figures for those releases, and `hub-core`'s `manifest::parse` reads each sample.
+`tools/samples/<app>/hub.txt` shows what each app's latest release carries, and `hub-core`'s
+`manifest::parse` reads each sample. mdfan's provisional sample comes from a local installer build.
 
 ## Shared pieces (do once)
 
@@ -326,7 +326,7 @@ carry GitHub's real sizes and hashes and there is no release to take them from.
 | uninstall | `{ACE04D99-4564-4E70-9A43-FE47A6A0E3B5}_is1` (the Inno `AppId`) |
 | wait | `mdmail.exe`, `barbican.exe` (its updater helper is a hidden PowerShell started from it) |
 | setup, silent, scope | `mdmail-Setup-<v>.exe`, `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER`, `user` |
-| `setup_closes_app` | true: the installer stops the running app (`CloseApplications`) |
+| close policy | `AskThenSetup` (`CloseApplications`) |
 
 The release must carry `hub.txt` written with `tools/write-hub-txt.ps1` (`-App mdmail -Repo
 mdmail`), and the exe a version resource. **Standing down**: mdmail's own updater does **not**
@@ -339,7 +339,7 @@ Added to the catalog afterwards (D-030); read from its v0.1.0 release. **Nothing
 v0.1.0 (alpha, 2026-11-23) already carries `hub.txt` written with `tools/write-hub-txt.ps1`, its
 setup is Inno for all users (`{autopf}\Purge`, `PrivilegesRequired=admin`, so each update goes
 through Windows' prompt), and its `CloseApplications` closes the tray app and its windowless
-helpers, which is why the entry has `setup_closes_app` (D-029). It must keep writing `hub.txt` with
+helpers, which is why the entry uses `AskThenSetup` (D-029). It must keep writing `hub.txt` with
 the same exe, uninstall key and `wait` list the catalog entry names, or the catalog follows the new
 release.
 
@@ -356,7 +356,7 @@ offers no install until a published release marked latest carries `hub.txt`. The
 | uninstall | `{4F2C369B-84AF-4A46-AE8B-D22103025F78}_is1` (the Inno `AppId`) |
 | wait | none (no installed helper executables; the main exe is implicit) |
 | setup, silent, scope | `claude-switch-setup.exe`, `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`, `user` |
-| `setup_closes_app` | false (`CloseApplications=no`) |
+| close policy | `WaitForExit` (`CloseApplications=no`) |
 
 The release workflow writes `hub.txt` with the copied writer, the first bullet under the
 matching `CHANGELOG.md` version, and the packaged setup's actual size and hash. It ships the
@@ -365,7 +365,7 @@ manifest beside the setup and the bare exe. The Windows MSVC build embeds the ic
 updater of its own, so there is nothing to stand down.
 
 Closing the app ends live Claude Code programs in its embedded terminal tabs. After the owner
-accepts Hub's "Close and update", Hub posts `WM_CLOSE` to visible windows and will not run Setup
+accepts Hub's "Close and update", Hub posts `WM_CLOSE` to top-level windows and will not run Setup
 until the app exits. The app asks before quitting with live programs. If close-to-tray hides
 the window instead (or it is already hidden), use the tray's Quit command and confirm there.
 Declining the app's prompt leaves it running. If it stays open past Hub's 30-second wait,
@@ -384,10 +384,59 @@ SHA-256 and tag-specific URL. Until that release is available, Hub shows “No r
 | exe and wait | `claude-workers.exe` |
 | uninstall | `{a95ad41d-45dc-4d47-a6bc-67ba26bd9cd9}_is1` |
 | silent, scope | `/SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART`, `user` |
-| `setup_closes_app` | true (`CloseApplications=yes`, filtered to the desktop exe) |
+| close policy | `AskThenSetup` (`CloseApplications=yes`, filtered to the desktop exe) |
 
 Setup bundles and registers the workers MCP bridge. It can install Node.js and Claude Code
 if those prerequisites are missing. Use Windows Installed apps to run the Inno uninstaller.
+
+## mdcap (`Kaan88/mdcap`)
+
+Hub reads `hub.txt` from the public latest release. The first release is planned as `v0.1.0`,
+called a beta in its notes. Publish it as a regular GitHub release so `releases/latest` can find it.
+
+| Item | Value |
+|---|---|
+| kind and scope | `setup`, `user` (Inno Setup, `%LOCALAPPDATA%\Programs\mdcap`) |
+| exe | `mdcap.exe` (launching it again opens the tray menu) |
+| uninstall | `{F4461865-8F2D-44DD-9603-B7F0EB28112D}_is1` |
+| wait | `mdcap.exe`, `mdcap-app.exe` |
+| close policy | `SetupOnly`, busy exit code `7` (Setup runs `mdcap.exe --quit --wait`) |
+
+Setup refuses with exit code 7 during capture, recording or recovery and never force-closes
+the app. A silent update restarts the tray resident only if it was running when Setup began.
+Hub leaves shutdown to Setup, including during updates that the user confirms with “Close and
+update.” The failed update shows the busy exit code and keeps the installer for another attempt.
+
+## mdfan (`Kaan88/mdfan`)
+
+mdfan controls fans on Windows. The only supported motherboard in v0.1.0 is the MSI MPG Z790
+Carbon WiFi. It requires the [PawnIO driver](https://pawnio.eu). Hub carries these limits in the
+catalog description and the one-line release notes. Setup checks for PawnIO and refuses to proceed
+if it is missing. It tells the user where to get PawnIO and offers to open the site.
+
+| Item | Value |
+|---|---|
+| kind and scope | `setup`, `machine` (admin Inno Setup, `Program Files\mdfan`, with Windows' UAC prompt) |
+| exe and wait | `mdfan.exe` (the unelevated window) |
+| uninstall | `{F5D2FACA-CB5A-4FD8-ADC5-22D9113A56CD}_is1` |
+| setup and silent args | `mdfan-setup-<version>.exe`, `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` |
+| close policy | `SetupOnly`, busy exit code `7` (Inno `PrepareToInstall` refusal) |
+
+Setup stops the elevated `mdfan-engine.exe` before replacement, uses Inno Restart Manager for
+the window, and registers the engine's elevated logon task and starts the engine after installation.
+Hub opens only the window. The engine and the `fanctl-poc.exe` recovery CLI are outside Hub's wait list.
+
+The release workflow uses a copy of `tools/write-hub-txt.ps1` to publish `hub.txt` with the setup.
+Hub shows “No release information” until a public release marked latest carries it.
+**Before merging this catalog entry, refresh `tools/samples/mdfan/hub.txt` from the published
+v0.1.0 release.** The provisional sample uses the real size and SHA-256 of the locally built
+`installer/dist/mdfan-setup-0.1.0.exe`. The date and notes also come from sample generation.
+The local `mdfan.exe` has no version resource. Verify the release executable against
+`COMPLIANCE.md` section 5. Hub can read `DisplayVersion` from the Inno uninstall entry meanwhile.
+
+**Standing down:** mdfan's updater contract uses `%LOCALAPPDATA%\Hub\managed\mdfan`. Hub's
+part of the contract (writing the marker when it installs or adopts the app) is still proposed
+in D-007. Until Hub writes the marker, the app only stands down if the marker already exists.
 
 ## Days
 
