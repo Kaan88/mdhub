@@ -69,8 +69,7 @@ windows-x86_64.setup.silent: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 windows-x86_64.setup.scope: machine
 ```
 
-Release examples live in `tools/samples/<app>/hub.txt`, including Purge v0.1.0, Sözlük v0.3.0 and mdcap v0.1.0.
-The mdfan v0.1.0 sample is provisional (see `APP-CHANGES.md`).
+Release examples live in `tools/samples/<app>/hub.txt`, including Purge v0.1.0, Sözlük v0.3.0, mdcap v0.1.0 and mdfan v0.1.0.
 `crates/hub-core/tests/samples.rs` checks that each sample parses and lists the apps awaiting a sample.
 
 | Key | Rule |

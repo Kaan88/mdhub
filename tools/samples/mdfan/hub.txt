@@ -1,15 +1,15 @@
 hub: 1
 app: mdfan
 version: 0.1.0
-date: 2026-12-11
-notes: Windows fan control for the MSI MPG Z790 Carbon WiFi only. Requires PawnIO.
+date: 2026-12-12
+notes: mdfan 0.1.0 for Windows.
 windows-x86_64.kind: setup
 windows-x86_64.exe: mdfan.exe
 windows-x86_64.uninstall: {F5D2FACA-CB5A-4FD8-ADC5-22D9113A56CD}_is1
 windows-x86_64.wait: mdfan.exe
 windows-x86_64.setup: mdfan-setup-0.1.0.exe
 windows-x86_64.setup.url: https://github.com/Kaan88/mdfan/releases/download/v0.1.0/mdfan-setup-0.1.0.exe
-windows-x86_64.setup.sha256: af06402a90c7236857adc996580b0554c4ef29271cbe706f06b4b5047436a1dc
-windows-x86_64.setup.size: 4111988
+windows-x86_64.setup.sha256: 92e725530fce5a852cb3a4c6924fc7c7ff12e085dd5de4724d4df22ac134c5a7
+windows-x86_64.setup.size: 4411423
 windows-x86_64.setup.silent: /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 windows-x86_64.setup.scope: machine

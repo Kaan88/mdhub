@@ -12,7 +12,7 @@ What Hub needs from every catalog app, whatever its row says:
 5. Mdedit and mdview only: a `close` request, so Hub can ask a running window to close.
 
 `tools/samples/<app>/hub.txt` shows what each app's latest release carries, and `hub-core`'s
-`manifest::parse` reads each sample. mdfan's provisional sample comes from a local installer build.
+`manifest::parse` reads each sample.
 
 ## Shared pieces (do once)
 
@@ -427,12 +427,9 @@ the window, and registers the engine's elevated logon task and starts the engine
 Hub opens only the window. The engine and the `fanctl-poc.exe` recovery CLI are outside Hub's wait list.
 
 The release workflow uses a copy of `tools/write-hub-txt.ps1` to publish `hub.txt` with the setup.
-Hub shows “No release information” until a public release marked latest carries it.
-**Before merging this catalog entry, refresh `tools/samples/mdfan/hub.txt` from the published
-v0.1.0 release.** The provisional sample uses the real size and SHA-256 of the locally built
-`installer/dist/mdfan-setup-0.1.0.exe`. The date and notes also come from sample generation.
-The local `mdfan.exe` has no version resource. Verify the release executable against
-`COMPLIANCE.md` section 5. Hub can read `DisplayVersion` from the Inno uninstall entry meanwhile.
+v0.1.0 (published 2026-12-12) carries it, and `tools/samples/mdfan/hub.txt` is that release's
+file. `mdfan.exe` carries a version resource (product `mdfan`, version `0.1.0`);
+the release build script refuses an executable without one.
 
 **Standing down:** mdfan's updater contract uses `%LOCALAPPDATA%\Hub\managed\mdfan`. Hub's
 part of the contract (writing the marker when it installs or adopts the app) is still proposed
