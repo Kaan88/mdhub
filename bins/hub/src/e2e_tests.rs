@@ -69,6 +69,8 @@ pub(crate) struct FakeShell {
     pub launched: Mutex<Vec<String>>,
     pub revealed: Mutex<Vec<PathBuf>>,
     pub urls: Mutex<Vec<String>>,
+    /// How often Windows' Installed apps page was opened.
+    pub installed_apps: AtomicUsize,
     /// The threads `running` was asked on.
     pub run_threads: Mutex<Vec<std::thread::ThreadId>>,
 }
@@ -84,6 +86,10 @@ impl Shell for FakeShell {
     }
     fn open_url(&self, url: &str) -> bool {
         self.urls.lock().unwrap().push(url.to_string());
+        true
+    }
+    fn open_installed_apps(&self) -> bool {
+        self.installed_apps.fetch_add(1, Ordering::SeqCst);
         true
     }
     fn running(&self, exe: &Path) -> bool {
@@ -190,7 +196,34 @@ impl Fx {
         }
     }
 
+    /// The engine a test works with: the retirement bar is put away, so a test sees the bar it
+    /// is about; `show_retired` brings it back.
     fn engine(
+        root: &Path,
+        programs: &Path,
+        tr: &Arc<Counting>,
+        tx: Sender<Event>,
+        shell: &Arc<FakeShell>,
+        setup: &Arc<FakeSetup>,
+    ) -> Engine {
+        let mut eng = Fx::engine_as_started(root, programs, tr, tx, shell, setup);
+        eng.apply(Cmd::RetiredLater);
+        eng
+    }
+
+    /// A second engine over the same folders, exactly as Hub starts it.
+    pub fn as_started(&self) -> Engine {
+        Fx::engine_as_started(
+            &self.root,
+            &self.programs,
+            &self.tr,
+            channel().0,
+            &self.shell,
+            &self.setup,
+        )
+    }
+
+    fn engine_as_started(
         root: &Path,
         programs: &Path,
         tr: &Arc<Counting>,

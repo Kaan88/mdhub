@@ -1371,6 +1371,14 @@ impl ApplicationHandler<Event> for App {
         {
             t.show_balloon("Hub", &text);
         }
+        // Started under the tray and never opened: the retirement bar has not been seen.
+        if self.opens == 0
+            && self.window.is_none()
+            && let Some(t) = &self.tray
+            && let Some(m) = self.engine.take_retired()
+        {
+            t.show_balloon(&m.title, &m.body);
+        }
         if motion::take_due(&mut self.motion.due, Instant::now()) {
             self.dirty = true;
         }

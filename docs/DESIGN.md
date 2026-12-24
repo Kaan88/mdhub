@@ -251,6 +251,10 @@ If the draggable title bar is not reachable on any monitor, the default is cente
 primary work area; the client minimum is 520×360. `--size` opens centered and unmaximized without
 reading or writing placement; `--demo` and `--shot` also never touch the saved placement.
 
+The offer bar shows one thing at a time: an app's close question, then Hub's own restart offer, then
+the retirement bar (`retired_bar`, D-059), whose commands are `Cmd::UninstallHub` (Windows'
+Installed apps page) and `Cmd::RetiredLater`.
+
 Closing an app: an install of an open app waits for the offer bar's yes, which covers that one
 install only (D-025); a roll back of an open app is not started (D-026); when the bar asks and
 there is no window, `app.rs` makes one (`tray::wants_window`), and closing it answers "Not now".

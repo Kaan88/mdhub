@@ -649,6 +649,15 @@ impl Store {
         self.set_flag("notify", on);
     }
 
+    /// Was the balloon that says Hub is retired shown already?
+    pub fn retired_told(&self) -> bool {
+        self.flag("retired_told", false)
+    }
+
+    pub fn set_retired_told(&self) {
+        self.set_flag("retired_told", true);
+    }
+
     /// Whether the tray icon is shown. Default on.
     pub fn tray_enabled(&self) -> bool {
         self.flag("tray", true)

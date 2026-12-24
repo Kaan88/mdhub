@@ -87,6 +87,8 @@ pub trait Shell: Send + Sync {
     fn launch(&self, app: &CatalogApp, inst: &Installed) -> std::io::Result<()>;
     fn reveal(&self, path: &Path) -> bool;
     fn open_url(&self, url: &str) -> bool;
+    /// Windows' Installed apps page, where Hub is uninstalled.
+    fn open_installed_apps(&self) -> bool;
     fn running(&self, exe: &Path) -> bool;
 }
 
@@ -101,6 +103,13 @@ impl Shell for RealShell {
     }
     fn open_url(&self, url: &str) -> bool {
         mdshared_ui::platform::open_url(url)
+    }
+    fn open_installed_apps(&self) -> bool {
+        // The shared `open_url` takes web addresses only. Explorer hands this one to Settings.
+        std::process::Command::new("explorer.exe")
+            .arg("ms-settings:appsfeatures")
+            .spawn()
+            .is_ok()
     }
     fn running(&self, exe: &Path) -> bool {
         detect::running(exe)
@@ -537,6 +546,10 @@ pub enum Cmd {
     HubRestart,
     /// "Later" on Hub's own bar.
     HubLater,
+    /// "Uninstall Hub…" on the retirement bar: Windows' Installed apps page.
+    UninstallHub,
+    /// "Later" on the retirement bar: hidden until Hub starts again.
+    RetiredLater,
     /// The release notes view of this app (the pane's link, the menu's item).
     OpenNotes(&'static str),
     /// The key for the release notes of the selected app.
@@ -619,6 +632,24 @@ pub fn close_question(name: &str, key: OfferKey) -> Banner {
         yes: "Close and update".into(),
         no: "Not now".into(),
         warn: true,
+        retired: false,
+    }
+}
+
+/// The bar that says this is Hub's last version (D-059). Hub never uninstalls itself: the
+/// button opens the Windows page that does it.
+pub fn retired_bar() -> Banner {
+    Banner {
+        key: OfferKey {
+            app: None,
+            version: "retired".into(),
+            serial: 0,
+        },
+        text: "Hub is retired. You can uninstall it; your apps stay installed.".into(),
+        yes: "Uninstall Hub\u{2026}".into(),
+        no: "Later".into(),
+        warn: true,
+        retired: true,
     }
 }
 
@@ -640,17 +671,22 @@ pub fn command(hit: Hit, vm: &Vm) -> Option<Cmd> {
         Hit::NotesBack => Some(Cmd::NotesClose),
         Hit::NotesRetry => Some(Cmd::NotesRetry),
         Hit::NotesPage => Some(Cmd::NotesPage),
-        // The bar over the list is an app's question or Hub's own "Restart now"; which one it is
-        // decides the command, so a stale or doubled click never answers the other bar.
+        // The bar over the list is an app's question, Hub's own "Restart now" or the retirement
+        // bar; which one it is decides the command, so a stale or doubled click never answers
+        // another bar.
         Hit::BannerYes => vm.banner.as_ref().map(|b| {
-            if b.key.app.is_none() {
+            if b.retired {
+                Cmd::UninstallHub
+            } else if b.key.app.is_none() {
                 Cmd::HubRestart
             } else {
                 Cmd::BannerYes
             }
         }),
         Hit::BannerNo | Hit::BannerClose => vm.banner.as_ref().map(|b| {
-            if b.key.app.is_none() {
+            if b.retired {
+                Cmd::RetiredLater
+            } else if b.key.app.is_none() {
                 Cmd::HubLater
             } else {
                 Cmd::BannerNo
@@ -866,6 +902,10 @@ pub struct Engine {
     first: Option<(Duration, bool)>,
     started: Instant,
     own: Own,
+    /// "Later" was pressed on the retirement bar in this run.
+    retired_later: bool,
+    /// The balloon that says Hub is retired was shown, in this run or an earlier one.
+    retired_told: bool,
     tell: Tell,
     /// The release notes view, when it is open (never at start).
     notes: Option<NotesOpen>,
@@ -1093,6 +1133,7 @@ impl Engine {
             d.store.tray_enabled(),
             d.store.backdrop(),
         );
+        let retired_told = d.store.retired_told();
         Engine {
             store: d.store,
             env: d.env,
@@ -1125,6 +1166,8 @@ impl Engine {
             first: d.first_check,
             started: Instant::now(),
             own: Own::new(d.hub_exe),
+            retired_later: false,
+            retired_told,
             notes: None,
             tell: Tell {
                 mem: Memory::from_line(&notified),
@@ -1181,6 +1224,8 @@ impl Engine {
             first: None,
             started: Instant::now(),
             own: Own::new(None),
+            retired_later: true,
+            retired_told: true,
             notes: None,
             tell: Tell {
                 mem: Memory::new(),
@@ -1204,6 +1249,12 @@ impl Engine {
     #[cfg(test)]
     pub fn set_hub_exe(&mut self, exe: Option<PathBuf>) {
         self.own.exe = exe;
+    }
+
+    /// The tests' fixture starts with the retirement bar put away; its own tests bring it back.
+    #[cfg(test)]
+    pub fn show_retired(&mut self) {
+        self.retired_later = false;
     }
 
     #[cfg(test)]
@@ -1351,8 +1402,11 @@ impl Engine {
                     yes: "Restart now".into(),
                     no: "Later".into(),
                     warn: false,
+                    retired: false,
                 })
-            });
+            })
+            // Last: it can wait, a question about an update cannot.
+            .or_else(|| self.retired_shown().then(retired_bar));
         let checked = if self.checking {
             "Checking\u{2026}".to_string()
         } else if let Some(n) = &self.notice {
@@ -1637,6 +1691,9 @@ impl Engine {
                     // The same as Later.
                     self.own.dismissed = true;
                     true
+                } else if self.retired_shown() {
+                    self.retired_later = true;
+                    true
                 } else if !self.filter.is_empty() {
                     self.apply(Cmd::FilterClear)
                 } else if self.filter_focus {
@@ -1737,6 +1794,18 @@ impl Engine {
                     false
                 }
             }
+            Cmd::UninstallHub => {
+                self.notice = Some(
+                    if self.shell.open_installed_apps() {
+                        "In Installed apps, find Hub and choose Uninstall"
+                    } else {
+                        "Could not open Installed apps: uninstall Hub in Windows Settings"
+                    }
+                    .to_string(),
+                );
+                true
+            }
+            Cmd::RetiredLater => !std::mem::replace(&mut self.retired_later, true),
             Cmd::MenuPick(id, item) => self.menu_pick(id, item),
         }
     }
@@ -2241,6 +2310,11 @@ impl Engine {
         !self.own.dismissed && matches!(self.own.status, Status::Ready(_))
     }
 
+    /// The retirement bar has not been put away in this run (whatever is shown over it).
+    fn retired_shown(&self) -> bool {
+        !self.retired_later && self.fixed.is_none()
+    }
+
     /// Where Hub's own update stands.
     pub fn hub_status(&self) -> &Status {
         &self.own.status
@@ -2393,6 +2467,17 @@ impl Engine {
     /// The balloon to show now, once: the shell takes it after each event.
     pub fn take_message(&mut self) -> Option<Message> {
         self.tell.msg.take()
+    }
+
+    /// The balloon that says Hub is retired, once ever: for a Hub that lives in the tray and
+    /// whose window, with the bar in it, may never be opened. Not with notifications off.
+    pub fn take_retired(&mut self) -> Option<Message> {
+        if self.retired_told || !self.tell.on || !self.tell.tray_up {
+            return None;
+        }
+        self.retired_told = true;
+        self.store.set_retired_told();
+        Some(hub_core::notify::retired())
     }
 
     /// The tray icon is up (or gone): only with one can anything be told.

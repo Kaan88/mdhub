@@ -51,6 +51,17 @@ pub struct Message {
     pub body: String,
 }
 
+/// The one balloon that says Hub is retired (D-059), naming the apps that had no updater of their
+/// own when this was written: without Hub those are updated by hand.
+pub fn retired() -> Message {
+    Message {
+        title: "Hub is retired".to_string(),
+        body: "This is its last version. You can uninstall Hub; your apps stay installed. \
+               Without it, update Purge, Claude Workers and mdcap by hand."
+            .to_string(),
+    }
+}
+
 fn units(s: &str) -> usize {
     s.encode_utf16().count()
 }
@@ -262,6 +273,14 @@ mod tests {
         assert!(m.body.contains(&"x".repeat(NAME_CHARS)));
         assert!(!m.body.contains(&"x".repeat(NAME_CHARS + 1)));
         assert!(m.body.ends_with(" +1 more"), "{}", m.body);
+    }
+
+    #[test]
+    fn the_retirement_balloon_fits() {
+        let m = retired();
+        assert!(units(&m.body) <= BODY_UNITS, "{}", m.body);
+        assert!(units(&m.title) <= 63);
+        assert!(!m.body.contains("  "), "{}", m.body);
     }
 
     #[test]

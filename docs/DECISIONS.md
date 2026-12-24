@@ -577,3 +577,18 @@ asked for the published v0.1.10's files to be replaced rather than a new release
 `hub-update.txt`'s hash keeps matching `hub.exe`. A copy that already has 0.1.10 keeps the old
 icon until the next version. The tag `v0.1.10` still names the commit before the icon. Would
 change: nothing; the next release goes back to a new version for every change.
+
+## D-059 Hub is retired; 0.1.11 is its last version and says so (2026-12-24)
+The owner retires Hub. Before that he asked whether every listed app updates itself and says so:
+eight do (mdedit, mdview, Sprawl, Inbound, mdmail, Claude Switch, Sözlük, mdfan); Purge, Claude
+Workers and mdcap 0.5.0 do not, and he decided that does not hold this back. 0.1.11 warns in two
+places. A warning-tinted bar in the window ("Uninstall Hub…", "Later") returns at every start and
+comes after an app's close question and Hub's own restart offer, which cannot wait. One tray
+balloon, once ever (`retired_told` in `settings.ini`), is for a Hub started under the tray whose
+window was not opened; it is not shown with notifications off. The button opens Windows' Installed
+apps page (`ms-settings:appsfeatures`, through Explorer, because the shared `open_url` takes web
+addresses only): Hub does not run its own uninstaller, so nothing is removed without Windows'
+own steps. Everything else works as before, so a Hub that is kept still updates the apps. Rejected:
+switching Hub off, or having it uninstall itself. `hub.txt` stays in the apps' releases: mdmail's
+updater reads its own, and so does the one mdcap has on its main branch. Would change: the owner
+bringing Hub back.

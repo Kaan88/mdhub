@@ -56,6 +56,8 @@ pub struct Banner {
     pub yes: String,
     pub no: String,
     pub warn: bool,
+    /// The bar that says Hub is retired (D-059), not a question about an update.
+    pub retired: bool,
 }
 
 /// The filter box's text field (the shared framed field, `controls::field`), as the window keeps
