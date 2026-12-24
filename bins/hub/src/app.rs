@@ -1371,14 +1371,6 @@ impl ApplicationHandler<Event> for App {
         {
             t.show_balloon("Hub", &text);
         }
-        // Started under the tray and never opened: the retirement bar has not been seen.
-        if self.opens == 0
-            && self.window.is_none()
-            && let Some(t) = &self.tray
-            && let Some(m) = self.engine.take_retired()
-        {
-            t.show_balloon(&m.title, &m.body);
-        }
         if motion::take_due(&mut self.motion.due, Instant::now()) {
             self.dirty = true;
         }
@@ -1875,11 +1867,8 @@ pub fn run(mut args: Args, started: Instant) -> i32 {
     // first, the icon waits until the window's first frame is out (`about_to_wait`).
     if app.args.tray {
         app.want_tray = false;
-        let up = app.start_tray();
-        app.life.window = !up;
-        if !up {
-            eprintln!("hub: no tray icon: opening the window instead");
-        }
+        // Hub is retired (D-060): the window opens at every start, over the icon, to say so.
+        app.start_tray();
     }
     let result = event_loop.run_app(&mut app);
     // Hub's own update was swapped in: the window is closed, the icon is gone, the single-instance

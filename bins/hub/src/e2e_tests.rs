@@ -71,6 +71,9 @@ pub(crate) struct FakeShell {
     pub urls: Mutex<Vec<String>>,
     /// How often Windows' Installed apps page was opened.
     pub installed_apps: AtomicUsize,
+    /// How often Hub's uninstaller was started, and whether this Hub has one.
+    pub uninstalls: AtomicUsize,
+    pub has_uninstaller: AtomicBool,
     /// The threads `running` was asked on.
     pub run_threads: Mutex<Vec<std::thread::ThreadId>>,
 }
@@ -87,6 +90,12 @@ impl Shell for FakeShell {
     fn open_url(&self, url: &str) -> bool {
         self.urls.lock().unwrap().push(url.to_string());
         true
+    }
+    fn uninstall_hub(&self) -> bool {
+        let has = self.has_uninstaller.load(Ordering::SeqCst);
+        self.uninstalls
+            .fetch_add(usize::from(has), Ordering::SeqCst);
+        has
     }
     fn open_installed_apps(&self) -> bool {
         self.installed_apps.fetch_add(1, Ordering::SeqCst);
@@ -207,7 +216,7 @@ impl Fx {
         setup: &Arc<FakeSetup>,
     ) -> Engine {
         let mut eng = Fx::engine_as_started(root, programs, tr, tx, shell, setup);
-        eng.apply(Cmd::RetiredLater);
+        eng.show_retired(false);
         eng
     }
 

@@ -592,3 +592,15 @@ own steps. Everything else works as before, so a Hub that is kept still updates 
 switching Hub off, or having it uninstall itself. `hub.txt` stays in the apps' releases: mdmail's
 updater reads its own, and so does the one mdcap has on its main branch. Would change: the owner
 bringing Hub back.
+
+## D-060 The retirement warning cannot be put away (2026-12-24)
+Changes how D-059 warns; the owner wanted it more forced. The bar has no Later and no X, and Esc
+leaves it. The window opens at every start, also under `--tray`, so D-059's one-time balloon is
+gone. The button starts Hub's own uninstaller, which asks before it removes anything, instead of
+Windows' Installed apps page; that page is the fallback for a copy that was not installed. The
+uninstaller is taken from Hub's uninstall entry only when the running exe is in the entry's folder
+and the file there is an `unins*.exe`. An app's close question and Hub's own restart offer still
+come first. Hub still installs and updates the apps, because Purge, Claude Workers and mdcap have
+no released updater. The shared offer bar always draws a No and an X, so the bar is drawn wider and
+clipped (`view::offer`). Rejected: replacing the list with a page that only uninstalls. Would
+change: the owner wanting Hub to stop working.

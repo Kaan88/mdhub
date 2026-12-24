@@ -1,6 +1,6 @@
 # Hub
 
-**Hub is retired. 0.1.11 is its last version, and you can uninstall it: your apps stay installed.**
+**Hub is retired. 0.1.12 is its last version. Please uninstall it: your apps stay installed.**
 Most of them update themselves; for Purge, Claude Workers and mdcap see the
 [0.1.11 notes](docs/release-notes/0.1.11.md).
 
