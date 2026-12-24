@@ -780,29 +780,35 @@ fn the_restart_flag_is_part_of_the_command_line() {
 #[allow(dead_code)]
 fn _uses(_: Event) {}
 
-// ---- Hub is retired (D-059) ----
+// ---- Hub is retired (D-059, D-060) ----
 
 #[test]
-fn the_retirement_bar_opens_installed_apps_and_later_hides_it_until_the_next_start() {
+fn the_retirement_bar_cannot_be_put_away_and_its_button_starts_the_uninstaller() {
     let (mut fx, _) = world("retired-bar");
-    fx.eng.show_retired();
+    fx.eng.show_retired(true);
     let vm = fx.vm();
-    let b = vm.banner.as_ref().expect("the retirement bar");
-    assert!(b.retired && b.warn);
+    assert!(vm.banner.as_ref().is_some_and(|b| b.retired && b.warn));
     assert_eq!(command(Hit::BannerYes, &vm), Some(Cmd::UninstallHub));
-    assert_eq!(command(Hit::BannerNo, &vm), Some(Cmd::RetiredLater));
-    assert_eq!(command(Hit::BannerClose, &vm), Some(Cmd::RetiredLater));
-    // It opens Windows' own page, says what to do there, and stays.
+    assert_eq!(command(Hit::BannerNo, &vm), None);
+    assert_eq!(command(Hit::BannerClose, &vm), None);
+    for c in [Cmd::Esc, Cmd::HubLater, Cmd::BannerNo] {
+        fx.eng.apply(c);
+        assert!(fx.vm().banner.is_some_and(|b| b.retired), "{c:?}");
+    }
+    fx.shell.has_uninstaller.store(true, Ordering::SeqCst);
     fx.cmd(Cmd::UninstallHub);
+    assert_eq!(fx.shell.uninstalls.load(Ordering::SeqCst), 1);
+    assert_eq!(fx.shell.installed_apps.load(Ordering::SeqCst), 0);
+    assert!(fx.vm().banner.is_some_and(|b| b.retired), "it stays");
+}
+
+#[test]
+fn a_copy_without_an_uninstaller_opens_installed_apps() {
+    let (mut fx, _) = world("retired-portable");
+    fx.cmd(Cmd::UninstallHub);
+    assert_eq!(fx.shell.uninstalls.load(Ordering::SeqCst), 0);
     assert_eq!(fx.shell.installed_apps.load(Ordering::SeqCst), 1);
-    assert!(fx.vm().checked.contains("choose Uninstall"));
-    assert!(fx.vm().banner.is_some());
-    fx.cmd(Cmd::RetiredLater);
-    assert!(fx.vm().banner.is_none());
-    // Esc puts it away too.
-    fx.eng.show_retired();
-    assert!(fx.eng.apply(Cmd::Esc));
-    assert!(fx.vm().banner.is_none());
+    assert!(fx.vm().checked.contains("delete hub.exe"));
 }
 
 #[test]
@@ -814,30 +820,12 @@ fn a_new_engine_shows_the_retirement_bar_without_being_asked() {
 #[test]
 fn hubs_update_is_offered_before_the_retirement_bar() {
     let (mut fx, _) = world("retired-order");
-    fx.eng.show_retired();
+    fx.eng.show_retired(true);
     publish_hub(&fx, "9.0.0", b"new hub bytes");
     fx.check();
     let vm = fx.vm();
     assert!(vm.banner.as_ref().is_some_and(|b| !b.retired));
     assert_eq!(command(Hit::BannerYes, &vm), Some(Cmd::HubRestart));
-    // A doubled click on Later answers the bar it was meant for, not the one under it.
-    fx.cmd(Cmd::HubLater);
     fx.cmd(Cmd::HubLater);
     assert!(fx.vm().banner.is_some_and(|b| b.retired));
-}
-
-#[test]
-fn the_retirement_balloon_is_shown_once_ever_and_never_with_notifications_off() {
-    let (mut fx, _) = world("retired-balloon");
-    fx.eng.set_tray_up(false);
-    assert!(fx.eng.take_retired().is_none(), "no icon to tell it with");
-    fx.eng.set_tray_up(true);
-    fx.eng.set_notify(false);
-    assert!(fx.eng.take_retired().is_none(), "notifications are off");
-    fx.eng.set_notify(true);
-    assert_eq!(fx.eng.take_retired().unwrap().title, "Hub is retired");
-    assert!(fx.eng.take_retired().is_none());
-    fx.restart();
-    fx.eng.set_tray_up(true);
-    assert!(fx.eng.take_retired().is_none(), "remembered");
 }

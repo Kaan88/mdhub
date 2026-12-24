@@ -626,6 +626,18 @@ fn the_offer_bar_has_yes_no_and_a_close_that_means_no() {
 }
 
 #[test]
+fn the_retirement_bar_has_one_button_and_it_is_inside_the_window() {
+    let vm = demo::build("retired", View::List).unwrap();
+    for w in [520, 860, 1280] {
+        let l = lay_of(&vm, w, 868);
+        assert_eq!(count(&l, Hit::BannerYes), 1);
+        assert_eq!(count(&l, Hit::BannerNo) + count(&l, Hit::BannerClose), 0);
+        let yes = rect_of(&l, Hit::BannerYes);
+        assert!(yes.x > 0.0 && (yes.right() - (w as f32 - 8.0)).abs() < 1.0);
+    }
+}
+
+#[test]
 fn every_row_has_one_hittable_menu_in_each_view() {
     for v in VIEWS {
         let vm = demo::build("main", v).unwrap();

@@ -249,6 +249,11 @@ pub fn install_location(hive: Hive, path: &str) -> Option<PathBuf> {
     })
 }
 
+/// The `UninstallString` of the uninstall entry at `path` (under `hive`), as written.
+pub fn uninstall_string(hive: Hive, path: &str) -> Option<String> {
+    reg_string(hive, path, "UninstallString")
+}
+
 /// The file version of an exe or dll from its version resource: `major.minor.patch` of the
 /// fixed file version (the fourth part is dropped). `None` when there is no resource, the file
 /// is not there, or the numbers are all zero. The file is read, never run.

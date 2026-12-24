@@ -51,6 +51,27 @@ pub fn app() -> App {
     }
 }
 
+/// The uninstaller of the installed Hub, when `exe` is that Hub: a portable or scratch copy never
+/// gets the uninstaller of another one.
+pub fn uninstaller(exe: &Path) -> Option<PathBuf> {
+    let key = UNINSTALL_KEY.strip_prefix("HKCU\\")?;
+    let folder = detect::install_location(detect::Hive::CurrentUser, key)?;
+    let command = detect::uninstall_string(detect::Hive::CurrentUser, key)?;
+    uninstaller_in(exe, &folder, &command)
+}
+
+/// [`uninstaller`] with the entry's values given: Inno's `unins*.exe`, in the folder of `exe`.
+fn uninstaller_in(exe: &Path, folder: &Path, command: &str) -> Option<PathBuf> {
+    let path = PathBuf::from(command.trim().trim_matches('"'));
+    let name = path.file_name()?.to_str()?.to_ascii_lowercase();
+    (detect::same_path(exe.parent()?, folder)
+        && detect::same_path(path.parent()?, folder)
+        && name.starts_with("unins")
+        && name.ends_with(".exe")
+        && path.is_file())
+    .then_some(path)
+}
+
 /// `https://github.com/<owner>/<repo>/releases/`: where every download of a manifest read from
 /// [`MANIFEST_URL`] must lie.
 pub fn releases_prefix() -> &'static str {
@@ -1097,5 +1118,36 @@ mod tests {
                 .contains("could not update")
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn only_the_installed_hub_finds_its_uninstaller() {
+        let root = std::env::temp_dir().join(format!("hubtest-uninstaller-{}", std::process::id()));
+        let (home, other) = (root.join("Hub"), root.join("other"));
+        for d in [&home, &other] {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join("unins000.exe"), b"x").unwrap();
+            std::fs::write(d.join("tool.exe"), b"x").unwrap();
+        }
+        let quoted = |p: PathBuf| format!("\"{}\"", p.display());
+        let exe = home.join("hub.exe");
+        let un = home.join("unins000.exe");
+        assert_eq!(
+            uninstaller_in(&exe, &home, &quoted(un.clone())),
+            Some(un.clone())
+        );
+        // Another copy, another folder's uninstaller, another program, a missing file, garbage.
+        let elsewhere = other.join("hub.exe");
+        assert_eq!(uninstaller_in(&elsewhere, &home, &quoted(un)), None);
+        for command in [
+            quoted(other.join("unins000.exe")),
+            quoted(home.join("tool.exe")),
+            quoted(home.join("unins001.exe")),
+            String::new(),
+            "\"".into(),
+        ] {
+            assert_eq!(uninstaller_in(&exe, &home, &command), None, "{command}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

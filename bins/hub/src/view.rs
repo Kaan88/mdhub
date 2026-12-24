@@ -1133,11 +1133,22 @@ fn offer(
     let yes_text = ui::cap(&b.yes, 40);
     let no_text = ui::cap(&b.no, 40);
     let body = ui::cap(&b.text, 300);
+    // The retirement bar has one button. The shared bar always draws a No and an X, so it is drawn
+    // wider by what they take, and clipped: they fall outside the window and get no hits.
+    let wide = if b.retired {
+        let s = OfferBarState::default();
+        let rest = draw_offer_bar(p, pal, r, glyph::WARN, "", &yes_text, "", s);
+        let over = rest.yes.map_or(0.0, |y| r.right() - 8.0 - y.right());
+        Rect::new(r.x, r.y, r.w + over.max(0.0), r.h)
+    } else {
+        r
+    };
     let draw = |p: &mut Painter, cutoff: f32| {
-        draw_offer_bar(
+        let clip = p.clip(r);
+        let mut hits = draw_offer_bar(
             p,
             pal,
-            r,
+            wide,
             if b.warn { glyph::WARN } else { glyph::DOWNLOAD },
             &body,
             &yes_text,
@@ -1149,7 +1160,12 @@ fn offer(
                 no_pressed: no.pressed,
                 close_hovered: close.hover > cutoff,
             },
-        )
+        );
+        p.restore(clip);
+        if b.retired {
+            (hits.no, hits.close) = (None, None);
+        }
+        hits
     };
     let hits = draw(p, 0.999_999);
     for (rect, look) in [(hits.yes, yes), (hits.no, no), (hits.close, close)] {
