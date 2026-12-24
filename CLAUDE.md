@@ -1,5 +1,7 @@
 # Hub
 
+**Hub is retired (D-059): 0.1.11 is its last version. Add nothing to it unless the owner asks.**
+
 A launcher and updater for the owner's apps: mdedit, mdview, Sprawl, Inbound, Purge, mdmail,
 Claude Switch, Sözlük, Claude Workers, mdcap and mdfan. A window that lists them, shows which are installed and which have an update,
 installs and updates them, and opens

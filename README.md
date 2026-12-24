@@ -1,10 +1,14 @@
 # Hub
 
+**Hub is retired. 0.1.11 is its last version, and you can uninstall it: your apps stay installed.**
+Most of them update themselves; for Purge, Claude Workers and mdcap see the
+[0.1.11 notes](docs/release-notes/0.1.11.md).
+
 A launcher and updater for eleven apps: **mdedit**, **mdview**, **Sprawl**, **Inbound**, **Purge**,
 **mdmail**, **Claude Switch**, **Sözlük**, **Claude Workers**, **mdcap** and **mdfan**. One
 window shows which are installed, which has an update, what the update brings, and installs,
-updates, rolls back and opens them. Windows first. Released as v0.1.3 and earlier on
-`Kaan88/mdhub`, each from a pushed tag.
+updates, rolls back and opens them. Windows only. Released on
+`Kaan88/mdhub`, each version from a pushed tag.
 
 ```
 crates/hub-core   headless and tested: catalog, hub.txt parser, detection, checking,

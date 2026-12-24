@@ -66,6 +66,7 @@ pub const NAMES: &[&str] = &[
     "narrow-columns",
     "maximized-chrome",
     "narrow-long-notice",
+    "retired",
 ];
 
 /// The window backdrop a demo's picture is drawn with: the main window with its chrome keyed
@@ -361,6 +362,12 @@ fn state(name: &str, view: View) -> Option<Vm> {
             v
         }
         "narrow-columns" => build("claude-switch", view)?,
+        // Hub's last version says so over the full list.
+        "retired" => {
+            let mut v = build("claude-switch", view)?;
+            v.banner = Some(crate::glue::retired_bar());
+            v
+        }
         // The list sorted by a click on a head: by name, and by release date newest first (the
         // head shows the mark; the selected app stays selected). The engine sorts a picture's
         // apps, so it is built in catalog order like the others.
@@ -541,6 +548,7 @@ fn state(name: &str, view: View) -> Option<Vm> {
                 yes: "Restart now".into(),
                 no: "Later".into(),
                 warn: false,
+                retired: false,
             });
             v.hub_version = "0.1.0 (0.2.0 ready)".into();
             v.hover = Some(1);

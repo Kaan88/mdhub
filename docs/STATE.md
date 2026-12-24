@@ -4,8 +4,8 @@ Current checkout only; `git log` is the history.
 
 ## Release and scope
 
-- This checkout is **v0.1.10** (`docs/release-notes/0.1.10.md`), `Kaan88/mdhub`; v0.1.9 is the
-  release before it. The Windows installer, `hub.exe`, `hub-update.txt` and `hub.txt` are
+- **Hub is retired (D-059).** This checkout is **v0.1.11**, its last version
+  (`docs/release-notes/0.1.11.md`), `Kaan88/mdhub`; v0.1.10 is the release before it. The Windows installer, `hub.exe`, `hub-update.txt` and `hub.txt` are
   published from the release tag.
   The owner previously verified an installed copy and the v0.1.0 → v0.1.1 self-update.
 - Eleven compiled-in apps: mdedit, mdview, Sprawl, Inbound, Purge, mdmail, Claude Switch, Sözlük,
@@ -27,6 +27,8 @@ Current checkout only; `git log` is the history.
   and swaps on Restart now or quit, through the shared `updater::Guarded` session begun at
   launch (D-048, D-052): the installation's lock, one-step replace; a locked installation keeps
   the download and says so. It does not swap at the next start.
+- **Retirement (D-059):** a bar at every start (after the close and restart offers) opens Windows'
+  Installed apps; a Hub started under the tray also shows one balloon, once ever.
 - **List order (D-057):** md apps first by default (grids too); a list head sorts by its column,
   then reverses, then back to the default; saved in `settings.ini`, the selection kept.
 - **Toolkit pieces (D-052, D-056):** all four shared crates are pinned at `72704f5`. The filter box is
@@ -87,11 +89,12 @@ Current checkout only; `git log` is the history.
   of 13.9 → 14.4 MiB (budget 30 MiB), and 0 ms CPU in every 1.5-second idle sample. The exe grew
   by 5,632 bytes. Scratch runs did not exercise the real installer, UAC or the fan hardware.
 
-- mdcap (D-053): fmt, both CI Clippy commands and 451 release tests passed, with four existing
-  ignores. Both 512-shot renders matched byte for byte. Reviewed the mdcap list and grids in both
-  themes. First-frame medians went from 141.4 to 229.6 ms, then from 130.9 to 143.2 ms in a repeat
-  of seven interleaved scratch launches. Both builds exceeded 100 ms. Private memory medians were
-  13.6 and 14.0 MiB. Each build had five 0 ms open-to-exit CPU samples and two about 16 ms.
+- D-059 (retirement): fmt, both clippy runs and release tests (238 Hub + 229 core + 3 sample) passed;
+  the new tests failed with the bar, its command and the balloon's memory each broken. 548 shots;
+  reviewed `retired` in the list (both themes, and 520x360) and the large grid. Seven interleaved
+  live scratch runs against v0.1.10 (test hooks): first frame median 59.5 ms (61.7), private
+  memory 12.2 MiB (12.2), exe 5,246,464 bytes (+1,536). The balloon and the Installed apps
+  page were not opened for real.
 
 - D-056 and D-057 (pin `72704f5`, sorting): fmt, both clippy runs with warnings denied, release
   tests 233 Hub + 221 core + 2 sample passed. The default-order, click-cycle and column-key tests
@@ -142,6 +145,4 @@ Current checkout only; `git log` is the history.
 
 ## Next
 
-1. Keep first-frame, open/idle memory and CPU checks; watch the exe size shared adds.
-2. Get owner review of the polished window and a real tray/backdrop pass outside agent tests.
-3. Verify published release manifests and add samples for the apps listed in `NO_SAMPLE` as they ship them.
+Nothing is planned: Hub is retired.

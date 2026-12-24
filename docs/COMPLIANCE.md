@@ -1,5 +1,9 @@
 # What an app must do to work with Hub
 
+**Hub is retired (D-059): there is nothing new to do for it.** Keep publishing `hub.txt` where an
+app's own updater reads it: mdmail's does, and so does the one on mdcap's main branch. The rest of
+this file describes the format and the rules as they were.
+
 **Read this first if you are an agent (or a person) working in another repository** (mdedit, mdview,
 Sprawl, Inbound, Purge, mdmail, Claude Switch, Sözlük, Claude Workers, mdcap, mdfan, or a later app)
 and the task says "for Hub", "hub.txt", or "make it work with the launcher". This is the contract.

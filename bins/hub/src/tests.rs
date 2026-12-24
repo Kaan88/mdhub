@@ -274,7 +274,15 @@ fn draw_never_panics_at_any_size() {
     let long = "w".repeat(1000);
     let spaced = "word ".repeat(200);
     let leak = |s: &str| -> &'static str { Box::leak(s.to_string().into_boxed_str()) };
-    for name in ["main", "updating", "all", "banner", "empty", "first-run"] {
+    for name in [
+        "main",
+        "updating",
+        "all",
+        "banner",
+        "retired",
+        "empty",
+        "first-run",
+    ] {
         for v in VIEWS {
             let mut vm = demo::build(name, v).unwrap();
             for a in &mut vm.apps {
